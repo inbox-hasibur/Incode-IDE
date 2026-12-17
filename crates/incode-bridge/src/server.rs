@@ -1,0 +1,419 @@
+use crate::engine::AppEngine;
+use axum::{
+    Json, Router,
+    extract::{
+        Query, State, WebSocketUpgrade,
+        ws::{Message, WebSocket},
+    },
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use futures::{SinkExt, StreamExt};
+use incode_core::{ApprovalPolicy, IncodeError};
+use incode_providers::BrainProfile;
+use serde::Deserialize;
+use serde_json::json;
+use std::path::PathBuf;
+use tower_http::cors::CorsLayer;
+use tower_http::services::ServeDir;
+
+struct ApiError(IncodeError);
+
+impl From<IncodeError> for ApiError {
+    fn from(value: IncodeError) -> Self {
+        Self(value)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let status = match &self.0 {
+            IncodeError::NotFound(_) => StatusCode::NOT_FOUND,
+            IncodeError::InvalidPath(_) => StatusCode::BAD_REQUEST,
+            IncodeError::ApprovalRequired(_) => StatusCode::FORBIDDEN,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        (status, Json(json!({ "error": self.0.to_string() }))).into_response()
+    }
+}
+
+type ApiResult<T> = std::result::Result<Json<T>, ApiError>;
+
+#[derive(Deserialize)]
+pub struct OpenLocalReq {
+    pub path: String,
+}
+
+#[derive(Deserialize)]
+pub struct OpenGitHubReq {
+    pub owner: String,
+    pub repo: String,
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub local_clone: bool,
+    #[serde(default = "default_true")]
+    pub shallow: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+pub struct PathQuery {
+    pub path: String,
+}
+
+#[derive(Deserialize)]
+pub struct WriteFileReq {
+    pub path: String,
+    pub content: String,
+}
+
+#[derive(Deserialize)]
+pub struct SearchQuery {
+    pub q: String,
+    pub limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+pub struct CommitReq {
+    pub message: String,
+    pub target_branch: Option<String>,
+    #[serde(default)]
+    pub push: bool,
+}
+
+#[derive(Deserialize)]
+pub struct SelectBrainReq {
+    pub brain_id: String,
+}
+
+#[derive(Deserialize)]
+pub struct SecretReq {
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Deserialize)]
+pub struct PromptReq {
+    pub prompt: String,
+    pub active_file: Option<String>,
+    pub cursor_line: Option<usize>,
+}
+
+#[derive(Deserialize)]
+pub struct ProposalReq {
+    pub proposal_id: String,
+}
+
+#[derive(Deserialize)]
+pub struct PolicyReq {
+    pub policy: ApprovalPolicy,
+}
+
+/// Builds the Axum HTTP + WebSocket API router serving optional static UI assets.
+pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
+    let api = Router::new()
+        .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
+        .route("/api/workspace", get(get_workspace))
+        .route("/api/workspace/open-local", post(open_local))
+        .route("/api/workspace/open-github", post(open_github))
+        .route("/api/workspace/upgrade-local", post(upgrade_local))
+        .route("/api/files", get(list_files))
+        .route("/api/files/read", get(read_file))
+        .route("/api/files/write", post(write_file))
+        .route("/api/files/dirty", get(dirty_changes))
+        .route("/api/files/diff", get(dirty_diff))
+        .route("/api/index/rebuild", post(rebuild_index))
+        .route("/api/index/symbols", get(search_symbols))
+        .route("/api/index/file-symbols", get(file_symbols))
+        .route("/api/context", get(get_context))
+        .route("/api/git/status", get(git_status))
+        .route("/api/git/diff", get(git_diff))
+        .route("/api/git/branches", get(git_branches))
+        .route("/api/git/commits", get(git_commits))
+        .route("/api/git/commit", post(git_commit))
+        .route("/api/brains", get(list_brains))
+        .route("/api/brains/select", post(select_brain))
+        .route("/api/brains/upsert", post(upsert_brain))
+        .route("/api/secrets", post(set_secret))
+        .route("/api/models/gguf", get(gguf_catalog))
+        .route("/api/runtime/toolchains", get(toolchains))
+        .route("/api/agent/prompt", post(run_prompt))
+        .route("/api/agent/history", get(chat_history))
+        .route("/api/agent/apply-patch", post(apply_patch))
+        .route("/api/agent/rollback", post(rollback))
+        .route("/api/agent/policy", post(set_policy))
+        .route("/ws/agent", get(ws_agent_events))
+        .route("/ws/terminal", get(ws_terminal))
+        .with_state(engine)
+        .layer(CorsLayer::permissive());
+
+    match ui_dist {
+        Some(dir) if dir.exists() => api.fallback_service(ServeDir::new(dir)),
+        _ => api,
+    }
+}
+
+async fn get_workspace(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let info = eng.workspace_info().await?;
+    Ok(Json(json!({ "workspace": info })))
+}
+
+async fn open_local(
+    State(eng): State<AppEngine>,
+    Json(req): Json<OpenLocalReq>,
+) -> ApiResult<serde_json::Value> {
+    let info = eng
+        .open_local_workspace(PathBuf::from(req.path), None)
+        .await?;
+    Ok(Json(json!({ "workspace": info })))
+}
+
+async fn open_github(
+    State(eng): State<AppEngine>,
+    Json(req): Json<OpenGitHubReq>,
+) -> ApiResult<serde_json::Value> {
+    let info = if req.local_clone {
+        eng.open_github_local_clone(&req.owner, &req.repo, req.branch.as_deref(), req.shallow)
+            .await?
+    } else {
+        eng.open_github_direct(&req.owner, &req.repo, req.branch.as_deref())
+            .await?
+    };
+    Ok(Json(json!({ "workspace": info })))
+}
+
+async fn upgrade_local(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let info = eng.upgrade_direct_to_local().await?;
+    Ok(Json(json!({ "workspace": info })))
+}
+
+async fn list_files(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let files = eng.list_files().await?;
+    Ok(Json(json!({ "files": files })))
+}
+
+async fn read_file(
+    State(eng): State<AppEngine>,
+    Query(q): Query<PathQuery>,
+) -> ApiResult<serde_json::Value> {
+    let content = eng.read_file(&q.path).await?;
+    let symbols = eng.file_symbols(&q.path).await.unwrap_or_default();
+    Ok(Json(json!({ "path": q.path, "content": content, "symbols": symbols })))
+}
+
+async fn write_file(
+    State(eng): State<AppEngine>,
+    Json(req): Json<WriteFileReq>,
+) -> ApiResult<serde_json::Value> {
+    let symbols = eng.write_file(&req.path, &req.content).await?;
+    Ok(Json(json!({ "ok": true, "symbols": symbols })))
+}
+
+async fn dirty_changes(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let changes = eng.dirty_changes().await?;
+    Ok(Json(json!({ "changes": changes })))
+}
+
+async fn dirty_diff(
+    State(eng): State<AppEngine>,
+    Query(q): Query<PathQuery>,
+) -> ApiResult<serde_json::Value> {
+    let report = eng.dirty_diff(&q.path).await?;
+    Ok(Json(json!({ "diff": report })))
+}
+
+async fn rebuild_index(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let stats = eng.index_workspace().await?;
+    Ok(Json(json!({ "stats": stats })))
+}
+
+async fn search_symbols(
+    State(eng): State<AppEngine>,
+    Query(q): Query<SearchQuery>,
+) -> ApiResult<serde_json::Value> {
+    let symbols = eng.search_symbols(&q.q, q.limit.unwrap_or(30)).await?;
+    Ok(Json(json!({ "symbols": symbols })))
+}
+
+async fn file_symbols(
+    State(eng): State<AppEngine>,
+    Query(q): Query<PathQuery>,
+) -> ApiResult<serde_json::Value> {
+    let symbols = eng.file_symbols(&q.path).await?;
+    Ok(Json(json!({ "symbols": symbols })))
+}
+
+async fn get_context(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let snap = eng.context_snapshot().await?;
+    Ok(Json(json!({ "context": snap })))
+}
+
+async fn git_status(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let entries = eng.git_status().await?;
+    Ok(Json(json!({ "entries": entries })))
+}
+
+async fn git_diff(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let diff = eng.git_diff_text().await?;
+    Ok(Json(json!({ "diff": diff })))
+}
+
+async fn git_branches(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let branches = eng.git_branches().await?;
+    Ok(Json(json!({ "branches": branches })))
+}
+
+async fn git_commits(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let commits = eng.git_recent_commits().await?;
+    Ok(Json(json!({ "commits": commits })))
+}
+
+async fn git_commit(
+    State(eng): State<AppEngine>,
+    Json(req): Json<CommitReq>,
+) -> ApiResult<serde_json::Value> {
+    let msg = eng
+        .git_commit_and_optional_push(&req.message, req.target_branch.as_deref(), req.push)
+        .await?;
+    Ok(Json(json!({ "message": msg })))
+}
+
+async fn list_brains(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let (active, profiles) = eng.list_brains().await;
+    Ok(Json(json!({ "active_brain_id": active, "profiles": profiles })))
+}
+
+async fn select_brain(
+    State(eng): State<AppEngine>,
+    Json(req): Json<SelectBrainReq>,
+) -> ApiResult<serde_json::Value> {
+    let profile = eng.select_brain(&req.brain_id).await?;
+    Ok(Json(json!({ "active": profile })))
+}
+
+async fn upsert_brain(
+    State(eng): State<AppEngine>,
+    Json(profile): Json<BrainProfile>,
+) -> ApiResult<serde_json::Value> {
+    eng.upsert_brain(profile).await;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn set_secret(
+    State(eng): State<AppEngine>,
+    Json(req): Json<SecretReq>,
+) -> ApiResult<serde_json::Value> {
+    eng.set_secret(&req.key, &req.value).await;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn gguf_catalog(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let models = eng.gguf_catalog().await;
+    Ok(Json(json!({ "models": models })))
+}
+
+async fn toolchains(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    Ok(Json(json!({ "toolchains": eng.toolchains() })))
+}
+
+async fn run_prompt(
+    State(eng): State<AppEngine>,
+    Json(req): Json<PromptReq>,
+) -> ApiResult<serde_json::Value> {
+    let reply = eng
+        .run_agent_prompt(&req.prompt, req.active_file, req.cursor_line)
+        .await?;
+    Ok(Json(json!({ "reply": reply })))
+}
+
+async fn chat_history(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let history = eng.chat_history().await?;
+    Ok(Json(json!({ "history": history })))
+}
+
+async fn apply_patch(
+    State(eng): State<AppEngine>,
+    Json(req): Json<ProposalReq>,
+) -> ApiResult<serde_json::Value> {
+    let report = eng.apply_pending_patch(&req.proposal_id).await?;
+    Ok(Json(json!({ "report": report })))
+}
+
+async fn rollback(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let path = eng.rollback_snapshot().await?;
+    Ok(Json(json!({ "reverted_path": path })))
+}
+
+async fn set_policy(
+    State(eng): State<AppEngine>,
+    Json(req): Json<PolicyReq>,
+) -> ApiResult<serde_json::Value> {
+    eng.set_approval_policy(req.policy).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn ws_agent_events(
+    ws: WebSocketUpgrade,
+    State(eng): State<AppEngine>,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_agent_ws(socket, eng))
+}
+
+async fn handle_agent_ws(mut socket: WebSocket, eng: AppEngine) {
+    let mut rx = eng.subscribe_events();
+    while let Ok(ev) = rx.recv().await {
+        let Ok(payload) = serde_json::to_string(&ev) else {
+            continue;
+        };
+        if socket.send(Message::Text(payload.into())).await.is_err() {
+            break;
+        }
+    }
+}
+
+async fn ws_terminal(ws: WebSocketUpgrade, State(eng): State<AppEngine>) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_terminal_ws(socket, eng))
+}
+
+async fn handle_terminal_ws(socket: WebSocket, eng: AppEngine) {
+    let work_dir = {
+        let guard = eng.workspace.read().await;
+        guard
+            .as_ref()
+            .and_then(|w| w.local_path.clone())
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+    };
+
+    let Ok((session_id, mut out_rx)) = eng.terminal_mgr.spawn_shell(&work_dir).await else {
+        return;
+    };
+
+    let (mut ws_tx, mut ws_rx) = socket.split();
+    let mgr = eng.terminal_mgr.clone();
+    let sid = session_id.clone();
+
+    let send_task = tokio::spawn(async move {
+        while let Ok(chunk) = out_rx.recv().await {
+            if ws_tx.send(Message::Text(chunk.into())).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    while let Some(Ok(msg)) = ws_rx.next().await {
+        match msg {
+            Message::Text(txt) => {
+                let _ = mgr.send_input(&sid, &txt).await;
+            }
+            Message::Close(_) => break,
+            _ => {}
+        }
+    }
+
+    send_task.abort();
+    let _ = eng.terminal_mgr.kill(&session_id).await;
+}

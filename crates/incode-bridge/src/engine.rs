@@ -1,0 +1,740 @@
+use incode_core::{
+    AgentContextSnapshot, AgentContextStore, AgentEvent, AgentSession, ApprovalPolicy,
+    ChatMessage, DiffReport, DirtyChange, FileEntry, IncodeError, LocalVfs, RamVfs, Result,
+    VfsProvider, compute_diff,
+};
+use incode_git::{
+    DirectGitHubClient, GitBranchInfo, GitCommitSummary, GitHubRepoRef, GitStatusEntry,
+    LocalGitEngine, RepoMode, materialize_direct_to_local,
+};
+use incode_index::{AstSymbol, IndexStats, IndexStore, IndexedSymbol};
+use incode_providers::{BrainProfile, GgufModelSpec, ProviderRegistry};
+use incode_runtime::{
+    LocalShellExecutor, PRootConfig, ToolchainPack, TerminalSessionManager, available_toolchains,
+};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::{RwLock, broadcast, mpsc};
+
+/// Summary of the currently open IDE workspace sent to the mobile UI.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceInfo {
+    pub name: String,
+    pub mode: RepoMode,
+    pub repo_ref: Option<GitHubRepoRef>,
+    pub local_path: Option<String>,
+    pub active_brain_id: String,
+    pub approval_policy: ApprovalPolicy,
+}
+
+/// Active workspace container owning VFS, AST index, Git mode, and Agent session.
+pub struct ActiveWorkspace {
+    pub name: String,
+    pub mode: RepoMode,
+    pub repo_ref: Option<GitHubRepoRef>,
+    pub local_path: Option<PathBuf>,
+    pub vfs: Arc<dyn VfsProvider>,
+    pub ram_vfs: Option<Arc<RamVfs>>,
+    pub index: IndexStore,
+    pub session: Arc<AgentSession>,
+}
+
+/// Shared application engine powering both Tauri 2.0 Mobile commands and the Axum dev/web server.
+#[derive(Clone)]
+pub struct AppEngine {
+    pub data_dir: PathBuf,
+    pub workspace: Arc<RwLock<Option<ActiveWorkspace>>>,
+    pub providers: Arc<RwLock<ProviderRegistry>>,
+    pub github_token: Arc<RwLock<Option<String>>>,
+    pub terminal_mgr: TerminalSessionManager,
+    pub event_tx: broadcast::Sender<AgentEvent>,
+}
+
+impl AppEngine {
+    pub fn new(data_dir: impl Into<PathBuf>) -> Self {
+        let dir = data_dir.into();
+        let _ = std::fs::create_dir_all(&dir);
+        let (event_tx, _) = broadcast::channel(256);
+
+        let mut providers = ProviderRegistry::with_defaults();
+        if let Ok(tok) = std::env::var("GEMINI_API_KEY") {
+            providers.set_secret("gemini_api_key", tok);
+        }
+        if let Ok(tok) = std::env::var("OPENROUTER_API_KEY") {
+            providers.set_secret("openrouter_api_key", tok);
+        }
+        let github_token = std::env::var("GITHUB_TOKEN")
+            .ok()
+            .filter(|s| !s.trim().is_empty());
+
+        Self {
+            data_dir: dir,
+            workspace: Arc::new(RwLock::new(None)),
+            providers: Arc::new(RwLock::new(providers)),
+            github_token: Arc::new(RwLock::new(github_token)),
+            terminal_mgr: TerminalSessionManager::new(),
+            event_tx,
+        }
+    }
+
+    pub fn subscribe_events(&self) -> broadcast::Receiver<AgentEvent> {
+        self.event_tx.subscribe()
+    }
+
+    /// Opens a local repository or project directory in Local Storage Mode.
+    pub async fn open_local_workspace(
+        &self,
+        path: PathBuf,
+        repo_ref: Option<GitHubRepoRef>,
+    ) -> Result<WorkspaceInfo> {
+        let canon = std::fs::canonicalize(&path)?;
+        let name = canon
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "workspace".into());
+
+        if canon.join(".git").exists() {
+            let _ = LocalGitEngine::ensure_agent_context_excluded(&canon);
+        }
+
+        let vfs = Arc::new(LocalVfs::new(&canon)?);
+        let db_path = canon.join(".agent-context").join("symbol_index.db");
+        let index = IndexStore::open_file(db_path)?;
+        let _ = index.index_vfs(vfs.as_ref()).await?;
+
+        let mut ctx = AgentContextStore::at_base_dir(&canon)?;
+        if ctx.snapshot().architecture_md.trim().is_empty() {
+            let summary = index.generate_architecture_summary(&name)?;
+            ctx.set_architecture(&summary)?;
+        }
+
+        let runner = Arc::new(LocalShellExecutor::native(&canon));
+        let session = Arc::new(
+            AgentSession::new(&name, vfs.clone(), ctx)
+                .with_symbol_lookup(Arc::new(index.clone()))
+                .with_terminal_runner(runner),
+        );
+
+        let active_brain_id = {
+            let mut prov = self.providers.write().await;
+            prov.working_dir = Some(canon.clone());
+            *session.active_provider_label.write().await = prov.active_brain_id.clone();
+            prov.active_brain_id.clone()
+        };
+
+        let info = WorkspaceInfo {
+            name: name.clone(),
+            mode: RepoMode::LocalStorage,
+            repo_ref: repo_ref.clone(),
+            local_path: Some(canon.display().to_string()),
+            active_brain_id,
+            approval_policy: *session.approval_policy.read().await,
+        };
+
+        *self.workspace.write().await = Some(ActiveWorkspace {
+            name,
+            mode: RepoMode::LocalStorage,
+            repo_ref,
+            local_path: Some(canon),
+            vfs,
+            ram_vfs: None,
+            index,
+            session,
+        });
+
+        Ok(info)
+    }
+
+    /// Opens a GitHub repository in Direct GitHub Mode (zero phone storage).
+    pub async fn open_github_direct(
+        &self,
+        owner: &str,
+        repo: &str,
+        branch: Option<&str>,
+    ) -> Result<WorkspaceInfo> {
+        let token = self.github_token.read().await.clone();
+        let client = DirectGitHubClient::new(token)?;
+        let meta = client.get_repo_meta(owner, repo).await?;
+        let active_branch = branch
+            .filter(|b| !b.trim().is_empty())
+            .unwrap_or(&meta.default_branch)
+            .to_string();
+
+        let (ram_vfs, _tree_sha, _truncated) = client
+            .load_into_ram_vfs(owner, repo, &active_branch)
+            .await?;
+
+        let index = IndexStore::open_in_memory()?;
+        let ctx_root = self
+            .data_dir
+            .join("contexts")
+            .join(format!("{owner}__{repo}"));
+        let mut ctx = AgentContextStore::at_base_dir(ctx_root)?;
+        if ctx.snapshot().architecture_md.trim().is_empty() {
+            let entries = ram_vfs.list_files().await?;
+            let tree_preview = entries
+                .iter()
+                .take(80)
+                .map(|e| format!("- `{}` ({} bytes)", e.path, e.size))
+                .collect::<Vec<_>>()
+                .join("\n");
+            ctx.set_architecture(&format!(
+                "# GitHub Direct Workspace: {owner}/{repo} ({active_branch})\n\n## Repository Tree\n{tree_preview}\n"
+            ))?;
+        }
+
+        let name = format!("{owner}/{repo}");
+        let vfs: Arc<dyn VfsProvider> = ram_vfs.clone();
+        let session = Arc::new(
+            AgentSession::new(&name, vfs.clone(), ctx)
+                .with_symbol_lookup(Arc::new(index.clone())),
+        );
+
+        let active_brain_id = {
+            let mut prov = self.providers.write().await;
+            prov.working_dir = None;
+            *session.active_provider_label.write().await = prov.active_brain_id.clone();
+            prov.active_brain_id.clone()
+        };
+
+        let repo_ref = GitHubRepoRef {
+            owner: owner.to_string(),
+            repo: repo.to_string(),
+            branch: active_branch,
+        };
+
+        let info = WorkspaceInfo {
+            name: name.clone(),
+            mode: RepoMode::DirectGitHub,
+            repo_ref: Some(repo_ref.clone()),
+            local_path: None,
+            active_brain_id,
+            approval_policy: *session.approval_policy.read().await,
+        };
+
+        *self.workspace.write().await = Some(ActiveWorkspace {
+            name,
+            mode: RepoMode::DirectGitHub,
+            repo_ref: Some(repo_ref),
+            local_path: None,
+            vfs,
+            ram_vfs: Some(ram_vfs),
+            index,
+            session,
+        });
+
+        Ok(info)
+    }
+
+    /// Clones a GitHub repository onto device storage via `libgit2` (Local Storage Mode).
+    pub async fn open_github_local_clone(
+        &self,
+        owner: &str,
+        repo: &str,
+        branch: Option<&str>,
+        shallow: bool,
+    ) -> Result<WorkspaceInfo> {
+        let token = self.github_token.read().await.clone();
+        let clone_url = format!("https://github.com/{owner}/{repo}.git");
+        let dest = self.data_dir.join("repos").join(format!("{owner}__{repo}"));
+
+        if !dest.exists() {
+            let dest_clone = dest.clone();
+            let branch_owned = branch.map(|s| s.to_string());
+            let tok_owned = token.clone();
+            tokio::task::spawn_blocking(move || {
+                LocalGitEngine::clone_repo(
+                    &clone_url,
+                    &dest_clone,
+                    branch_owned.as_deref(),
+                    if shallow { Some(1) } else { None },
+                    tok_owned.as_deref(),
+                )
+            })
+            .await
+            .map_err(|e| IncodeError::Git(e.to_string()))??;
+        }
+
+        let resolved_branch = branch.unwrap_or("main").to_string();
+        self.open_local_workspace(
+            dest,
+            Some(GitHubRepoRef {
+                owner: owner.to_string(),
+                repo: repo.to_string(),
+                branch: resolved_branch,
+            }),
+        )
+        .await
+    }
+
+    /// Upgrades the active Direct GitHub workspace into a full Local Storage clone.
+    pub async fn upgrade_direct_to_local(&self) -> Result<WorkspaceInfo> {
+        let (repo_ref, ram_vfs) = {
+            let guard = self.workspace.read().await;
+            let ws = guard
+                .as_ref()
+                .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+            if ws.mode != RepoMode::DirectGitHub {
+                return Err(IncodeError::Git(
+                    "workspace is already in Local Storage Mode".into(),
+                ));
+            }
+            let rr = ws
+                .repo_ref
+                .clone()
+                .ok_or_else(|| IncodeError::Git("missing GitHub repo reference".into()))?;
+            let ram = ws
+                .ram_vfs
+                .clone()
+                .ok_or_else(|| IncodeError::Git("missing RAM VFS".into()))?;
+            (rr, ram)
+        };
+
+        let token = self.github_token.read().await.clone();
+        let dest = self
+            .data_dir
+            .join("repos")
+            .join(format!("{}__{}", repo_ref.owner, repo_ref.repo));
+        let clone_url = format!("https://github.com/{}/{}.git", repo_ref.owner, repo_ref.repo);
+
+        materialize_direct_to_local(
+            &clone_url,
+            &dest,
+            &repo_ref.branch,
+            token.as_deref(),
+            &ram_vfs,
+        )
+        .await?;
+
+        self.open_local_workspace(dest, Some(repo_ref)).await
+    }
+
+    pub async fn workspace_info(&self) -> Result<Option<WorkspaceInfo>> {
+        let guard = self.workspace.read().await;
+        let Some(ws) = guard.as_ref() else {
+            return Ok(None);
+        };
+        let active_brain_id = self.providers.read().await.active_brain_id.clone();
+        let approval_policy = *ws.session.approval_policy.read().await;
+        Ok(Some(WorkspaceInfo {
+            name: ws.name.clone(),
+            mode: ws.mode,
+            repo_ref: ws.repo_ref.clone(),
+            local_path: ws.local_path.as_ref().map(|p| p.display().to_string()),
+            active_brain_id,
+            approval_policy,
+        }))
+    }
+
+    pub async fn list_files(&self) -> Result<Vec<FileEntry>> {
+        let vfs = self.current_vfs().await?;
+        vfs.list_files().await
+    }
+
+    pub async fn read_file(&self, path: &str) -> Result<String> {
+        let (vfs, index) = {
+            let guard = self.workspace.read().await;
+            let ws = guard
+                .as_ref()
+                .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+            (ws.vfs.clone(), ws.index.clone())
+        };
+        let content = vfs.read_file(path).await?;
+        let _ = index.index_file(path, &content);
+        Ok(content)
+    }
+
+    pub async fn write_file(&self, path: &str, content: &str) -> Result<Vec<AstSymbol>> {
+        let (vfs, index) = {
+            let guard = self.workspace.read().await;
+            let ws = guard
+                .as_ref()
+                .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+            (ws.vfs.clone(), ws.index.clone())
+        };
+        vfs.write_file(path, content).await?;
+        let _ = index.index_file(path, content);
+        index.symbols_for_file(path)
+    }
+
+    pub async fn dirty_changes(&self) -> Result<Vec<DirtyChange>> {
+        let vfs = self.current_vfs().await?;
+        vfs.dirty_changes().await
+    }
+
+    pub async fn dirty_diff(&self, path: &str) -> Result<DiffReport> {
+        let vfs = self.current_vfs().await?;
+        let changes = vfs.dirty_changes().await?;
+        if let Some(found) = changes.into_iter().find(|c| c.path == path) {
+            Ok(compute_diff(
+                path,
+                found.original.as_deref().unwrap_or(""),
+                found.current.as_deref().unwrap_or(""),
+            ))
+        } else {
+            let current = vfs.read_file(path).await?;
+            Ok(compute_diff(path, &current, &current))
+        }
+    }
+
+    pub async fn index_workspace(&self) -> Result<IndexStats> {
+        let (vfs, index, session, name) = {
+            let guard = self.workspace.read().await;
+            let ws = guard
+                .as_ref()
+                .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+            (
+                ws.vfs.clone(),
+                ws.index.clone(),
+                ws.session.clone(),
+                ws.name.clone(),
+            )
+        };
+        let stats = index.index_vfs(vfs.as_ref()).await?;
+        let summary = index.generate_architecture_summary(&name)?;
+        session.context_store.write().await.set_architecture(&summary)?;
+        Ok(stats)
+    }
+
+    pub async fn search_symbols(&self, query: &str, limit: usize) -> Result<Vec<IndexedSymbol>> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        ws.index.search_symbols_sync(query, limit)
+    }
+
+    pub async fn file_symbols(&self, path: &str) -> Result<Vec<AstSymbol>> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        ws.index.symbols_for_file(path)
+    }
+
+    pub async fn context_snapshot(&self) -> Result<AgentContextSnapshot> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        let snap = ws.session.context_store.read().await.snapshot().clone();
+        Ok(snap)
+    }
+
+    pub async fn git_status(&self) -> Result<Vec<GitStatusEntry>> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        match ws.mode {
+            RepoMode::DirectGitHub => {
+                let dirty = ws.vfs.dirty_changes().await?;
+                Ok(dirty
+                    .into_iter()
+                    .map(|d| GitStatusEntry {
+                        path: d.path,
+                        status: format!("{:?}", d.kind).to_lowercase(),
+                    })
+                    .collect())
+            }
+            RepoMode::LocalStorage => {
+                let dir = ws
+                    .local_path
+                    .as_ref()
+                    .ok_or_else(|| IncodeError::Git("missing local path".into()))?;
+                LocalGitEngine::status(dir)
+            }
+        }
+    }
+
+    pub async fn git_diff_text(&self) -> Result<String> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        match ws.mode {
+            RepoMode::DirectGitHub => {
+                let dirty = ws.vfs.dirty_changes().await?;
+                Ok(dirty
+                    .into_iter()
+                    .map(|d| {
+                        compute_diff(
+                            &d.path,
+                            d.original.as_deref().unwrap_or(""),
+                            d.current.as_deref().unwrap_or(""),
+                        )
+                        .unified_diff
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"))
+            }
+            RepoMode::LocalStorage => {
+                let dir = ws
+                    .local_path
+                    .as_ref()
+                    .ok_or_else(|| IncodeError::Git("missing local path".into()))?;
+                LocalGitEngine::diff_workdir(dir)
+            }
+        }
+    }
+
+    pub async fn git_branches(&self) -> Result<Vec<GitBranchInfo>> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        match ws.mode {
+            RepoMode::DirectGitHub => {
+                let rr = ws
+                    .repo_ref
+                    .as_ref()
+                    .ok_or_else(|| IncodeError::Git("missing GitHub ref".into()))?;
+                let tok = self.github_token.read().await.clone();
+                let client = DirectGitHubClient::new(tok)?;
+                let names = client.list_branches(&rr.owner, &rr.repo).await?;
+                Ok(names
+                    .into_iter()
+                    .map(|name| GitBranchInfo {
+                        is_current: name == rr.branch,
+                        name,
+                    })
+                    .collect())
+            }
+            RepoMode::LocalStorage => {
+                let dir = ws
+                    .local_path
+                    .as_ref()
+                    .ok_or_else(|| IncodeError::Git("missing local path".into()))?;
+                LocalGitEngine::branches(dir)
+            }
+        }
+    }
+
+    pub async fn git_recent_commits(&self) -> Result<Vec<GitCommitSummary>> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        match ws.mode {
+            RepoMode::DirectGitHub => Ok(Vec::new()),
+            RepoMode::LocalStorage => {
+                let dir = ws
+                    .local_path
+                    .as_ref()
+                    .ok_or_else(|| IncodeError::Git("missing local path".into()))?;
+                LocalGitEngine::recent_commits(dir, 15)
+            }
+        }
+    }
+
+    /// Commits changes in either Direct GitHub Mode (remote branch) or Local Storage Mode (`libgit2`).
+    pub async fn git_commit_and_optional_push(
+        &self,
+        message: &str,
+        target_branch: Option<&str>,
+        push_after_local_commit: bool,
+    ) -> Result<String> {
+        let (mode, repo_ref, ram_vfs, local_path, session) = {
+            let guard = self.workspace.read().await;
+            let ws = guard
+                .as_ref()
+                .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+            (
+                ws.mode,
+                ws.repo_ref.clone(),
+                ws.ram_vfs.clone(),
+                ws.local_path.clone(),
+                ws.session.clone(),
+            )
+        };
+
+        let result_msg = match mode {
+            RepoMode::DirectGitHub => {
+                let rr = repo_ref.ok_or_else(|| IncodeError::Git("missing GitHub ref".into()))?;
+                let ram = ram_vfs.ok_or_else(|| IncodeError::Git("missing RAM VFS".into()))?;
+                let tok = self.github_token.read().await.clone();
+                let client = DirectGitHubClient::new(tok)?;
+                let target = target_branch.unwrap_or(&rr.branch);
+                let res = client
+                    .commit_ram_changes(&rr.owner, &rr.repo, &rr.branch, target, message, &ram)
+                    .await?;
+                format!(
+                    "Committed {} file(s) remotely to {} ({})",
+                    res.files_committed, res.branch, res.commit_sha
+                )
+            }
+            RepoMode::LocalStorage => {
+                let dir = local_path.ok_or_else(|| IncodeError::Git("missing local path".into()))?;
+                let sha = LocalGitEngine::stage_and_commit(
+                    &dir,
+                    &[],
+                    message,
+                    "Incode Mobile",
+                    "incode@users.noreply.github.com",
+                )?;
+                if push_after_local_commit {
+                    let branch = target_branch
+                        .map(|s| s.to_string())
+                        .or_else(|| {
+                            LocalGitEngine::branches(&dir)
+                                .ok()
+                                .and_then(|bs| bs.into_iter().find(|b| b.is_current).map(|b| b.name))
+                        })
+                        .unwrap_or_else(|| "main".into());
+                    let tok = self.github_token.read().await.clone();
+                    LocalGitEngine::push(&dir, "origin", &branch, tok.as_deref())?;
+                    format!("Committed {sha} and pushed to origin/{branch}")
+                } else {
+                    format!("Committed locally: {sha}")
+                }
+            }
+        };
+
+        session
+            .context_store
+            .write()
+            .await
+            .set_git_summary(&result_msg)?;
+        Ok(result_msg)
+    }
+
+    pub async fn list_brains(&self) -> (String, Vec<BrainProfile>) {
+        let reg = self.providers.read().await;
+        (reg.active_brain_id.clone(), reg.profiles.clone())
+    }
+
+    pub async fn select_brain(&self, brain_id: &str) -> Result<BrainProfile> {
+        let (profile, model) = {
+            let mut reg = self.providers.write().await;
+            let profile = reg.select_brain(brain_id)?.clone();
+            let model = reg.build_model(&profile);
+            (profile, model)
+        };
+
+        if let (Some(ws), Ok(model_arc)) = (self.workspace.read().await.as_ref(), model) {
+            let (tx, mut rx) = mpsc::channel(4);
+            let _ = ws
+                .session
+                .notify_brain_swap(model_arc.as_ref(), None, Some(&tx))
+                .await;
+            while let Ok(ev) = rx.try_recv() {
+                let _ = self.event_tx.send(ev);
+            }
+        }
+        Ok(profile)
+    }
+
+    pub async fn upsert_brain(&self, profile: BrainProfile) {
+        self.providers.write().await.upsert_profile(profile);
+    }
+
+    pub async fn set_secret(&self, key: &str, value: &str) {
+        if key == "github_token" {
+            let trimmed = value.trim().to_string();
+            *self.github_token.write().await = if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            };
+        } else {
+            self.providers.write().await.set_secret(key, value);
+        }
+    }
+
+    pub async fn run_agent_prompt(
+        &self,
+        prompt: &str,
+        active_file: Option<String>,
+        cursor_line: Option<usize>,
+    ) -> Result<String> {
+        let session = {
+            let guard = self.workspace.read().await;
+            let ws = guard
+                .as_ref()
+                .ok_or_else(|| IncodeError::NotFound("open a workspace before messaging the agent".into()))?;
+            ws.session.clone()
+        };
+
+        let model = self.providers.read().await.build_active_model()?;
+        let (tx, mut rx) = mpsc::channel(128);
+        let broadcast_tx = self.event_tx.clone();
+        let fwd = tokio::spawn(async move {
+            while let Some(ev) = rx.recv().await {
+                let _ = broadcast_tx.send(ev);
+            }
+        });
+
+        let res = session
+            .run_user_prompt(
+                model.as_ref(),
+                prompt,
+                active_file.as_deref(),
+                cursor_line,
+                8,
+                tx,
+            )
+            .await;
+        let _ = fwd.await;
+        res
+    }
+
+    pub async fn chat_history(&self) -> Result<Vec<ChatMessage>> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        let hist = ws.session.history.read().await.clone();
+        Ok(hist)
+    }
+
+    pub async fn apply_pending_patch(&self, proposal_id: &str) -> Result<DiffReport> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        ws.session.apply_pending_patch(proposal_id).await
+    }
+
+    pub async fn rollback_snapshot(&self) -> Result<Option<String>> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        ws.session.rollback_last_snapshot().await
+    }
+
+    pub async fn set_approval_policy(&self, policy: ApprovalPolicy) -> Result<()> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        *ws.session.approval_policy.write().await = policy;
+        Ok(())
+    }
+
+    pub async fn gguf_catalog(&self) -> Vec<GgufModelSpec> {
+        self.providers.read().await.gguf_catalog()
+    }
+
+    pub fn toolchains(&self) -> Vec<ToolchainPack> {
+        available_toolchains()
+    }
+
+    pub fn sample_proot_spec(&self, workspace_path: &str) -> PRootConfig {
+        PRootConfig {
+            proot_bin: self.data_dir.join("android/bin/proot"),
+            rootfs_dir: self.data_dir.join("android/rootfs"),
+            tmp_dir: self.data_dir.join("tmp"),
+            workspace_dir: PathBuf::from(workspace_path),
+        }
+    }
+
+    async fn current_vfs(&self) -> Result<Arc<dyn VfsProvider>> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        Ok(ws.vfs.clone())
+    }
+}

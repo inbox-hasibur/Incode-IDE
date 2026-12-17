@@ -1,0 +1,24 @@
+[package]
+name = "incode-tauri"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "incode_tauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+incode-bridge = { path = "../crates/incode-bridge" }
+incode-core = { path = "../crates/incode-core" }
+incode-git = { path = "../crates/incode-git" }
+incode-index = { path = "../crates/incode-index" }
+incode-providers = { path = "../crates/incode-providers" }
+incode-runtime = { path = "../crates/incode-runtime" }
+serde.workspace = true
+serde_json.workspace = true
+tauri.workspace = true
+tokio.workspace = true

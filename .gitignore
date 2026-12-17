@@ -1,0 +1,32 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+Cargo.lock
+
+# Node / UI
+ui/node_modules/
+ui/dist/
+ui/.vite/
+*.local
+
+# Tauri / Mobile builds
+src-tauri/gen/
+src-tauri/target/
+*.apk
+*.aab
+*.ipa
+*.xcframework
+
+# Native build artifacts & local models
+native/build/
+*.gguf
+*.db
+*.db-wal
+*.db-shm
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.agent-context/

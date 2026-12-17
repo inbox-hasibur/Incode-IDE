@@ -1,0 +1,205 @@
+use axum::{
+    Json, Router,
+    extract::{Path, State},
+    routing::{get, patch, post},
+};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use incode_core::VfsProvider;
+use incode_git::{DirectGitHubClient, LocalGitEngine, materialize_direct_to_local};
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use tokio::net::TcpListener;
+
+#[derive(Default)]
+struct MockGitHubState {
+    committed_messages: Mutex<Vec<String>>,
+    updated_ref_shas: Mutex<Vec<String>>,
+}
+
+async fn start_mock_github() -> (String, Arc<MockGitHubState>) {
+    let state = Arc::new(MockGitHubState::default());
+
+    let app = Router::new()
+        .route(
+            "/repos/{owner}/{repo}/git/trees/{branch}",
+            get(|| async {
+                Json(json!({
+                    "sha": "tree_root_sha",
+                    "truncated": false,
+                    "tree": [
+                        { "path": "src/main.rs", "type": "blob", "sha": "blob_main_1", "size": 25 }
+                    ]
+                }))
+            }),
+        )
+        .route(
+            "/repos/{owner}/{repo}/git/blobs/{sha}",
+            get(|Path((_owner, _repo, _sha)): Path<(String, String, String)>| async {
+                let encoded = STANDARD.encode("fn main() { println!(\"v1\"); }\n");
+                Json(json!({
+                    "content": encoded,
+                    "encoding": "base64"
+                }))
+            }),
+        )
+        .route(
+            "/repos/{owner}/{repo}/git/ref/heads/{branch}",
+            get(|| async {
+                Json(json!({ "object": { "sha": "commit_head_1" } }))
+            }),
+        )
+        .route(
+            "/repos/{owner}/{repo}/git/commits/{sha}",
+            get(|| async {
+                Json(json!({
+                    "sha": "commit_head_1",
+                    "tree": { "sha": "tree_root_sha" }
+                }))
+            }),
+        )
+        .route(
+            "/repos/{owner}/{repo}/git/blobs",
+            post(|| async { Json(json!({ "sha": "blob_new_123" })) }),
+        )
+        .route(
+            "/repos/{owner}/{repo}/git/trees",
+            post(|| async { Json(json!({ "sha": "tree_new_456" })) }),
+        )
+        .route(
+            "/repos/{owner}/{repo}/git/commits",
+            post(|State(st): State<Arc<MockGitHubState>>, Json(body): Json<Value>| async move {
+                if let Some(msg) = body.get("message").and_then(|v| v.as_str()) {
+                    st.committed_messages.lock().unwrap().push(msg.to_string());
+                }
+                Json(json!({ "sha": "commit_new_789" }))
+            }),
+        )
+        .route(
+            "/repos/{owner}/{repo}/git/refs/heads/{branch}",
+            patch(|State(st): State<Arc<MockGitHubState>>, Json(body): Json<Value>| async move {
+                if let Some(sha) = body.get("sha").and_then(|v| v.as_str()) {
+                    st.updated_ref_shas.lock().unwrap().push(sha.to_string());
+                }
+                Json(json!({ "ref": "refs/heads/main" }))
+            }),
+        )
+        .with_state(state.clone());
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    (format!("http://{addr}"), state)
+}
+
+#[tokio::test]
+async fn direct_github_mode_loads_edits_and_commits_in_ram() {
+    let (base_url, mock_state) = start_mock_github().await;
+    let client = DirectGitHubClient::with_base_url(base_url, Some("test-token".into())).unwrap();
+
+    let (vfs, _tree_sha, truncated) = client
+        .load_into_ram_vfs("inbox-hasibur", "Incode-IDE", "main")
+        .await
+        .unwrap();
+    assert!(!truncated);
+
+    let content = vfs.read_file("src/main.rs").await.unwrap();
+    assert!(content.contains("v1"));
+
+    vfs.write_file("src/main.rs", "fn main() { println!(\"v2\"); }\n")
+        .await
+        .unwrap();
+    vfs.write_file("docs/note.md", "zero storage edit\n")
+        .await
+        .unwrap();
+
+    let result = client
+        .commit_ram_changes(
+            "inbox-hasibur",
+            "Incode-IDE",
+            "main",
+            "main",
+            "feat: mobile edit",
+            &vfs,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(result.commit_sha, "commit_new_789");
+    assert_eq!(result.files_committed, 2);
+    assert!(vfs.dirty_changes().await.unwrap().is_empty());
+    assert_eq!(
+        mock_state.committed_messages.lock().unwrap().as_slice(),
+        ["feat: mobile edit"]
+    );
+    assert_eq!(
+        mock_state.updated_ref_shas.lock().unwrap().as_slice(),
+        ["commit_new_789"]
+    );
+}
+
+#[tokio::test]
+async fn local_libgit2_clone_branch_commit_push_and_materialize() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bare_dir = tmp.path().join("remote.git");
+    git2::Repository::init_bare(&bare_dir).unwrap();
+
+    let seed_dir = tmp.path().join("seed");
+    LocalGitEngine::init_repo(&seed_dir).unwrap();
+    std::fs::write(seed_dir.join("README.md"), "# Incode\n").unwrap();
+    LocalGitEngine::stage_and_commit(&seed_dir, &[], "init", "Dev", "dev@example.com").unwrap();
+    {
+        let repo = git2::Repository::open(&seed_dir).unwrap();
+        let mut remote = repo.remote("origin", bare_dir.to_str().unwrap()).unwrap();
+        let head = repo.head().unwrap();
+        let branch_ref = head.name().unwrap().to_string();
+        remote.push(&[&format!("{branch_ref}:{branch_ref}")], None).unwrap();
+    }
+
+    let clone_dir = tmp.path().join("phone_clone");
+    LocalGitEngine::clone_repo(bare_dir.to_str().unwrap(), &clone_dir, None, None, None).unwrap();
+    let exclude = std::fs::read_to_string(clone_dir.join(".git/info/exclude")).unwrap();
+    assert!(exclude.contains(".agent-context/"));
+
+    LocalGitEngine::checkout_branch(&clone_dir, "feature/mobile", true).unwrap();
+    std::fs::write(clone_dir.join("README.md"), "# Incode Mobile\n").unwrap();
+    let status = LocalGitEngine::status(&clone_dir).unwrap();
+    assert_eq!(status.len(), 1);
+    let diff = LocalGitEngine::diff_workdir(&clone_dir).unwrap();
+    assert!(diff.contains("+ # Incode Mobile") || diff.contains("+# Incode Mobile"));
+
+    LocalGitEngine::stage_and_commit(
+        &clone_dir,
+        &["README.md".into()],
+        "update readme",
+        "Dev",
+        "dev@example.com",
+    )
+    .unwrap();
+    LocalGitEngine::push(&clone_dir, "origin", "feature/mobile", None).unwrap();
+
+    let commits = LocalGitEngine::recent_commits(&clone_dir, 5).unwrap();
+    assert_eq!(commits[0].message, "update readme");
+
+    // Verify Direct -> Local materialization preserves dirty RAM edits
+    let ram = incode_core::RamVfs::new(None);
+    ram.write_file("unsaved.txt", "carry over to disk\n").await.unwrap();
+    let mat_dir = tmp.path().join("materialized");
+    let carried = materialize_direct_to_local(
+        bare_dir.to_str().unwrap(),
+        &mat_dir,
+        "feature/mobile",
+        None,
+        &ram,
+    )
+    .await
+    .unwrap();
+    assert_eq!(carried, 1);
+    assert_eq!(
+        std::fs::read_to_string(mat_dir.join("unsaved.txt")).unwrap(),
+        "carry over to disk\n"
+    );
+}
