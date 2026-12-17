@@ -29,6 +29,9 @@ All notable changes to **Incode IDE** are documented in this file.
   - `crates/incode-bridge` & `src-tauri`: Added `ConfigVault` persistence (`config.json` + `vault.json`), branch checkout, pull, OAuth, GGUF management, hybrid search, and Tauri PTY command parity (41 Tauri commands).
   - `ui/`: Wired `@tauri-apps/api` dual IPC/HTTP bridge in `ui/src/api.ts`, Voice-to-Prompt (`Mic`), Custom Brain builder, GitHub OAuth Device Flow modal, Git branch/pull/draft controls, and GGUF model manager modal.
   - `.github/workflows/ci.yml`: Added GitHub Actions CI pipeline for UI build, Rust/C tests, Tauri check, and Android NDK `arm64-v8a` check.
+- **Branding & Monochrome Design**
+  - Replaced initial graphics with the monochrome Incode orbit-dot logo (`docs/assets/incode-logo.svg` and `src-tauri/icons/*`).
+  - Redesigned `ui/src/styles.css`, CodeMirror 6 (`HighlightStyle` + `EditorView.theme`), `xterm.js`, `docs/assets/incode-preview.svg`, and `README.md` badges to match Antigravity's strict monochrome charcoal palette (`#141416`, `#1b1b1e`, `#242428`, `#f4f4f5`).
 
 ### Fixed
 - Resolved a re-entrant `std::sync::Mutex` deadlock in `IndexStore::generate_architecture_summary` (`crates/incode-index/src/store.rs`) by dropping the connection guard before calling `search_symbols_sync`.

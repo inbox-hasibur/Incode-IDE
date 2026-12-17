@@ -261,7 +261,7 @@ flowchart TD
   - Dual transport layer: detects `isTauriRuntime()` (`"__TAURI_INTERNALS__" in window`) to route calls automatically via `@tauri-apps/api/core` `invoke` & `@tauri-apps/api/event` `listen`, or falls back seamlessly to `fetch("/api/...")` + WebSockets (`/ws/agent`, `/ws/terminal`) when running via `incode-bridge` or Vite dev server.
 - **`ui/src/main.ts` (`IncodeApp`):**
   - **State:** `activeTab` (`agent` | `code` | `files` | `git` | `terminal`), `workspace`, `brains`, `activeBrainId`, `files`, `activeFilePath`, `activeFileDirty`, `currentSymbols`, `editorView` (CodeMirror 6), `terminal` + `fitAddon` (xterm.js), `termConn`, `streamingMsgEl`.
-  - **Features:** Voice-to-Prompt (`SpeechRecognition`), quick slash chips (`/arch`, `/diff`, `/review`, `/fix`, `/test`), Custom Brain Builder inside Brain Swap modal, GitHub OAuth Device Flow inside Keys modal, Branch/Pull/Commit-Draft controls in Git tab, GGUF Installed/Download/Delete manager inside PRoot & GGUF modal, and live `FitAddon` PTY resize syncing.
+  - **Theme & Features:** Strict Antigravity-aligned monochrome charcoal palette (`ui/src/styles.css`, CodeMirror 6 `HighlightStyle` via `@lezer/highlight`, monochrome `xterm.js`, and inline `incode` orbit-dot mark), Voice-to-Prompt (`SpeechRecognition`), quick slash chips (`/arch`, `/diff`, `/review`, `/fix`, `/test`), Custom Brain Builder inside Brain Swap modal, GitHub OAuth Device Flow inside Keys modal, Branch/Pull/Commit-Draft controls in Git tab, GGUF Installed/Download/Delete manager inside PRoot & GGUF modal, and live `FitAddon` PTY resize syncing.
 
 ---
 

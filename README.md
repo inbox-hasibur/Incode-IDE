@@ -1,25 +1,25 @@
 <div align="center">
 
-<img src="docs/assets/incode-logo.svg" width="76" alt="Incode IDE Logo" />
+<img src="docs/assets/incode-logo.svg" width="84" alt="incode Logo" />
 
-# Incode IDE
+# incode
 
 **Developed by [IncodeBD](https://github.com/inbox-hasibur)**
 
-![Rust](https://img.shields.io/badge/Rust-1.100%2B-000000?style=for-the-badge&logo=rust&logoColor=white)
-![C Core](https://img.shields.io/badge/C%20Core-libgit2%20%C2%B7%20Tree--sitter%20%C2%B7%20SQLite-00599C?style=for-the-badge&logo=c&logoColor=white)
-![Tauri](https://img.shields.io/badge/Tauri%202.0-Mobile%20Ready-FFC131?style=for-the-badge&logo=tauri&logoColor=black)
-![TypeScript](https://img.shields.io/badge/TypeScript-CodeMirror%206%20%C2%B7%20xterm.js-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
-![AI](https://img.shields.io/badge/AI-Gemini%20Free%20%C2%B7%20OpenRouter%20%C2%B7%20CLI%20%C2%B7%20llama.cpp-10B981?style=for-the-badge)
+![Rust](https://img.shields.io/badge/Rust-1.100%2B-18181B?style=for-the-badge&logo=rust&logoColor=white)
+![C Core](https://img.shields.io/badge/C%20Core-libgit2%20%C2%B7%20Tree--sitter%20%C2%B7%20SQLite-27272A?style=for-the-badge&logo=c&logoColor=white)
+![Tauri](https://img.shields.io/badge/Tauri%202.0-Mobile%20Ready-18181B?style=for-the-badge&logo=tauri&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-CodeMirror%206%20%C2%B7%20xterm.js-27272A?style=for-the-badge&logo=typescript&logoColor=white)
+![AI](https://img.shields.io/badge/AI-Gemini%20Free%20%C2%B7%20OpenRouter%20%C2%B7%20CLI%20%C2%B7%20llama.cpp-09090B?style=for-the-badge)
 
 ### Native-Speed Mobile Agentic IDE — Plug In Any AI, Keep One Local Codebase Brain, & Code From GitHub With Zero Storage or Full Local Git.
 
-Incode IDE decouples swappable AI "brains" from a fast **Rust + C/C++** core engine wrapped in a touch-first **Tauri 2.0 Mobile + CodeMirror 6** shell.  
+Incode IDE decouples swappable AI "brains" from a fast **Rust + C/C++** core engine wrapped in a monochromatic, touch-first **Tauri 2.0 Mobile + CodeMirror 6** shell.  
 Switch between **Google Gemini Free API**, **OpenRouter**, **local CLI agents**, or **offline `llama.cpp`** mid-task without losing project context—and toggle any repo between **Zero-Storage Direct GitHub Mode** and **Local `libgit2` Clone Mode**.
 
-[![Architecture](https://img.shields.io/badge/Read-System%20Architecture-0EA5E9?style=for-the-badge)](docs/architecture.md)
-[![Codebase Map](https://img.shields.io/badge/Explore-Codebase%20Map-1E293B?style=for-the-badge)](docs/codebase-map.md)
-[![Roadmap](https://img.shields.io/badge/View-Engineering%20Backlog-334155?style=for-the-badge)](docs/backlog.md)
+[![Architecture](https://img.shields.io/badge/Read-System%20Architecture-F4F4F5?style=for-the-badge&labelColor=18181B)](docs/architecture.md)
+[![Codebase Map](https://img.shields.io/badge/Explore-Codebase%20Map-27272A?style=for-the-badge&labelColor=09090B)](docs/codebase-map.md)
+[![Roadmap](https://img.shields.io/badge/View-Engineering%20Backlog-18181B?style=for-the-badge&labelColor=09090B)](docs/backlog.md)
 
 <br />
 

@@ -10,7 +10,8 @@ import { python } from "@codemirror/lang-python";
 import { cpp } from "@codemirror/lang-cpp";
 import { json } from "@codemirror/lang-json";
 import { markdown } from "@codemirror/lang-markdown";
-import { oneDark } from "@codemirror/theme-one-dark";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { tags } from "@lezer/highlight";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import {
@@ -69,8 +70,18 @@ class IncodeApp {
       <div class="shell">
         <header class="topbar">
           <div class="brand">
-            <span class="brand-dot"></span>
-            <span id="ws-title">Incode IDE</span>
+            <svg class="brand-mark" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+              <defs>
+                <mask id="top-mark-cut">
+                  <rect width="128" height="128" fill="white"/>
+                  <circle cx="39.25" cy="39.25" r="14.5" fill="black"/>
+                </mask>
+              </defs>
+              <rect x="4" y="4" width="120" height="120" rx="28" fill="#09090B" stroke="#2C2C32" stroke-width="3"/>
+              <circle cx="64" cy="64" r="35" stroke="#FFFFFF" stroke-width="16" mask="url(#top-mark-cut)"/>
+              <circle cx="39.25" cy="39.25" r="7.2" fill="#FFFFFF"/>
+            </svg>
+            <span id="ws-title">incode</span>
           </div>
           <div class="pill-row">
             <button id="mode-pill" class="pill">No Repo</button>
@@ -418,13 +429,43 @@ class IncodeApp {
     const host = document.getElementById("cm-host")!;
     host.innerHTML = "";
     const langExt = this.languageExtension(path);
+    const monochromeTheme = EditorView.theme(
+      {
+        "&": { backgroundColor: "#141416", color: "#e4e4e7" },
+        ".cm-content": { caretColor: "#ffffff" },
+        ".cm-cursor, .cm-dropCursor": { borderLeftColor: "#ffffff" },
+        "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
+          backgroundColor: "#2d2d34",
+        },
+        ".cm-activeLine": { backgroundColor: "#1c1c20" },
+        ".cm-gutters": {
+          backgroundColor: "#141416",
+          color: "#52525b",
+          borderRight: "1px solid #242428",
+        },
+        ".cm-activeLineGutter": { backgroundColor: "#1c1c20", color: "#e4e4e7" },
+      },
+      { dark: true }
+    );
+    const monochromeSyntax = syntaxHighlighting(
+      HighlightStyle.define([
+        { tag: [tags.keyword, tags.definitionKeyword], color: "#ffffff", fontWeight: "600" },
+        { tag: [tags.function(tags.variableName), tags.typeName, tags.className], color: "#f4f4f5" },
+        { tag: [tags.string, tags.number, tags.bool, tags.atom], color: "#d4d4d8" },
+        { tag: [tags.variableName, tags.propertyName], color: "#e4e4e7" },
+        { tag: [tags.operator, tags.punctuation], color: "#a1a1aa" },
+        { tag: [tags.comment, tags.meta], color: "#71717a", fontStyle: "italic" },
+      ])
+    );
+
     const state = EditorState.create({
       doc: content,
       extensions: [
         basicSetup,
         history(),
         keymap.of(defaultKeymap),
-        oneDark,
+        monochromeTheme,
+        monochromeSyntax,
         ...(langExt ? [langExt] : []),
         EditorView.updateListener.of((u) => {
           if (u.docChanged && this.activeFilePath && !this.activeFileDirty) {
@@ -969,7 +1010,12 @@ class IncodeApp {
     this.terminal = new Terminal({
       cursorBlink: true,
       fontSize: 13,
-      theme: { background: "#000000" },
+      theme: {
+        background: "#141416",
+        foreground: "#f4f4f5",
+        cursor: "#ffffff",
+        selectionBackground: "#2d2d34",
+      },
     });
     this.fitAddon = new FitAddon();
     this.terminal.loadAddon(this.fitAddon);

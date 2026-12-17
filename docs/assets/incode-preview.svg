@@ -1,100 +1,112 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" width="960" height="480" fill="none">
-  <rect width="960" height="480" rx="20" fill="#070B16"/>
-  <rect x="16" y="16" width="928" height="448" rx="16" fill="#0B1222" stroke="#1E2B48" stroke-width="2"/>
+  <defs>
+    <mask id="prev-mark-cut">
+      <rect width="128" height="128" fill="white"/>
+      <circle cx="39.25" cy="39.25" r="14.5" fill="black"/>
+    </mask>
+  </defs>
 
-  <!-- Left Phone Frame: Mobile IDE UI -->
-  <rect x="44" y="38" width="276" height="404" rx="26" fill="#080D1A" stroke="#334155" stroke-width="3"/>
-  <rect x="56" y="54" width="252" height="36" rx="10" fill="#10182B" stroke="#253354"/>
-  <circle cx="72" cy="72" r="5" fill="#38BDF8"/>
-  <text x="84" y="76" fill="#E2E8F0" font-family="Segoe UI, Inter, sans-serif" font-size="12" font-weight="700">Incode-IDE</text>
-  <rect x="162" y="61" width="66" height="22" rx="11" fill="#0F2942" stroke="#38BDF8"/>
-  <text x="172" y="75" fill="#BAE6FD" font-family="Segoe UI, Inter, sans-serif" font-size="10" font-weight="600">GH Direct</text>
-  <rect x="234" y="61" width="66" height="22" rx="11" fill="#17223B" stroke="#22C55E"/>
-  <text x="243" y="75" fill="#86EFAC" font-family="Segoe UI, Inter, sans-serif" font-size="10" font-weight="600">Gemini</text>
+  <rect width="960" height="480" rx="20" fill="#0D0D0F"/>
+  <rect x="16" y="16" width="928" height="448" rx="16" fill="#141416" stroke="#2C2C32" stroke-width="1.5"/>
+
+  <!-- Left Phone Frame: Monochrome Antigravity Mobile IDE UI -->
+  <rect x="44" y="38" width="276" height="404" rx="26" fill="#141416" stroke="#3F3F46" stroke-width="2.5"/>
+  <rect x="56" y="54" width="252" height="36" rx="10" fill="#1B1B1E" stroke="#2C2C32"/>
+  <g transform="translate(65 63) scale(0.14)">
+    <rect x="4" y="4" width="120" height="120" rx="28" fill="#09090B" stroke="#3F3F46" stroke-width="6"/>
+    <circle cx="64" cy="64" r="35" stroke="#FFFFFF" stroke-width="16" mask="url(#prev-mark-cut)"/>
+    <circle cx="39.25" cy="39.25" r="7.2" fill="#FFFFFF"/>
+  </g>
+  <text x="89" y="76" fill="#F4F4F5" font-family="Segoe UI, Inter, sans-serif" font-size="12" font-weight="600">incode</text>
+  <rect x="162" y="61" width="66" height="22" rx="11" fill="#242428" stroke="#3F3F46"/>
+  <text x="172" y="75" fill="#E4E4E7" font-family="Segoe UI, Inter, sans-serif" font-size="10" font-weight="500">GH Direct</text>
+  <rect x="234" y="61" width="66" height="22" rx="11" fill="#242428" stroke="#3F3F46"/>
+  <text x="245" y="75" fill="#F4F4F5" font-family="Segoe UI, Inter, sans-serif" font-size="10" font-weight="500">Gemini</text>
 
   <!-- Chat + Diff Card inside Phone -->
-  <rect x="60" y="102" width="244" height="34" rx="10" fill="#1D4ED8"/>
-  <text x="72" y="123" fill="#F8FAFC" font-family="Segoe UI, Inter, sans-serif" font-size="11">Swap to OpenRouter and fix auth</text>
+  <rect x="60" y="102" width="244" height="34" rx="10" fill="#242428" stroke="#3F3F46"/>
+  <text x="72" y="123" fill="#F4F4F5" font-family="Segoe UI, Inter, sans-serif" font-size="11">Swap to OpenRouter and fix auth</text>
 
-  <rect x="60" y="146" width="244" height="24" rx="8" fill="#10182B" stroke="#38BDF8" stroke-dasharray="4 3"/>
-  <text x="70" y="162" fill="#94A3B8" font-family="Segoe UI, Inter, sans-serif" font-size="10">Brain Swap: Gemini -> Claude (3.2k ctx)</text>
+  <rect x="60" y="146" width="244" height="24" rx="8" fill="#18181B" stroke="#2C2C32" stroke-dasharray="4 3"/>
+  <text x="70" y="162" fill="#A1A1AA" font-family="Segoe UI, Inter, sans-serif" font-size="10">Brain Swap: Gemini -&gt; Claude (3.2k ctx)</text>
 
-  <rect x="60" y="180" width="244" height="122" rx="10" fill="#10182B" stroke="#253354"/>
-  <text x="72" y="198" fill="#E2E8F0" font-family="Segoe UI, Inter, sans-serif" font-size="11" font-weight="700">src/auth.rs (+4 / -1)</text>
-  <rect x="70" y="208" width="224" height="54" rx="6" fill="#060A14" stroke="#1E293B"/>
-  <text x="78" y="224" fill="#F87171" font-family="Consolas, monospace" font-size="10">- return token.len() &gt; 0;</text>
-  <text x="78" y="241" fill="#4ADE80" font-family="Consolas, monospace" font-size="10">+ verify_hmac_signature(token)</text>
-  <rect x="72" y="270" width="64" height="22" rx="6" fill="#38BDF8"/>
-  <text x="88" y="285" fill="#061224" font-family="Segoe UI, Inter, sans-serif" font-size="10" font-weight="700">Apply</text>
-  <rect x="144" y="270" width="76" height="22" rx="6" fill="#17223B" stroke="#334155"/>
-  <text x="157" y="285" fill="#E2E8F0" font-family="Segoe UI, Inter, sans-serif" font-size="10">Open File</text>
+  <rect x="60" y="180" width="244" height="122" rx="10" fill="#1B1B1E" stroke="#2C2C32"/>
+  <text x="72" y="198" fill="#F4F4F5" font-family="Segoe UI, Inter, sans-serif" font-size="11" font-weight="600">src/auth.rs (+4 / -1)</text>
+  <rect x="70" y="208" width="224" height="54" rx="6" fill="#101012" stroke="#2C2C32"/>
+  <text x="78" y="224" fill="#71717A" font-family="Consolas, monospace" font-size="10">- return token.len() &gt; 0;</text>
+  <text x="78" y="241" fill="#F4F4F5" font-family="Consolas, monospace" font-size="10">+ verify_hmac_signature(token)</text>
+  <rect x="72" y="270" width="64" height="22" rx="6" fill="#F4F4F5"/>
+  <text x="88" y="285" fill="#111113" font-family="Segoe UI, Inter, sans-serif" font-size="10" font-weight="700">Apply</text>
+  <rect x="144" y="270" width="76" height="22" rx="6" fill="#242428" stroke="#3F3F46"/>
+  <text x="157" y="285" fill="#E4E4E7" font-family="Segoe UI, Inter, sans-serif" font-size="10">Open File</text>
 
   <!-- CodeMirror Accessory Bar -->
-  <rect x="56" y="314" width="252" height="32" rx="8" fill="#10182B" stroke="#253354"/>
-  <rect x="62" y="320" width="34" height="20" rx="5" fill="#17223B" stroke="#334155"/>
-  <text x="70" y="334" fill="#E2E8F0" font-family="Consolas, monospace" font-size="10">Tab</text>
-  <rect x="102" y="320" width="28" height="20" rx="5" fill="#17223B" stroke="#334155"/>
-  <text x="110" y="334" fill="#E2E8F0" font-family="Consolas, monospace" font-size="10">{}</text>
-  <rect x="136" y="320" width="28" height="20" rx="5" fill="#17223B" stroke="#334155"/>
-  <text x="144" y="334" fill="#E2E8F0" font-family="Consolas, monospace" font-size="10">()</text>
-  <rect x="170" y="320" width="34" height="20" rx="5" fill="#17223B" stroke="#334155"/>
-  <text x="179" y="334" fill="#E2E8F0" font-family="Consolas, monospace" font-size="10">=&gt;</text>
-  <rect x="210" y="320" width="42" height="20" rx="5" fill="#17223B" stroke="#334155"/>
-  <text x="218" y="334" fill="#E2E8F0" font-family="Segoe UI, sans-serif" font-size="10">Undo</text>
-  <rect x="258" y="320" width="44" height="20" rx="5" fill="#38BDF8"/>
-  <text x="267" y="334" fill="#061224" font-family="Segoe UI, sans-serif" font-size="10" font-weight="700">Save</text>
+  <rect x="56" y="314" width="252" height="32" rx="8" fill="#1B1B1E" stroke="#2C2C32"/>
+  <rect x="62" y="320" width="34" height="20" rx="5" fill="#242428" stroke="#3F3F46"/>
+  <text x="70" y="334" fill="#E4E4E7" font-family="Consolas, monospace" font-size="10">Tab</text>
+  <rect x="102" y="320" width="28" height="20" rx="5" fill="#242428" stroke="#3F3F46"/>
+  <text x="110" y="334" fill="#E4E4E7" font-family="Consolas, monospace" font-size="10">{}</text>
+  <rect x="136" y="320" width="28" height="20" rx="5" fill="#242428" stroke="#3F3F46"/>
+  <text x="144" y="334" fill="#E4E4E7" font-family="Consolas, monospace" font-size="10">()</text>
+  <rect x="170" y="320" width="34" height="20" rx="5" fill="#242428" stroke="#3F3F46"/>
+  <text x="179" y="334" fill="#E4E4E7" font-family="Consolas, monospace" font-size="10">=&gt;</text>
+  <rect x="210" y="320" width="42" height="20" rx="5" fill="#242428" stroke="#3F3F46"/>
+  <text x="218" y="334" fill="#E4E4E7" font-family="Segoe UI, sans-serif" font-size="10">Undo</text>
+  <rect x="258" y="320" width="44" height="20" rx="5" fill="#F4F4F5"/>
+  <text x="267" y="334" fill="#111113" font-family="Segoe UI, sans-serif" font-size="10" font-weight="700">Save</text>
 
   <!-- Composer + Bottom Nav -->
-  <rect x="56" y="354" width="252" height="34" rx="8" fill="#0D1528" stroke="#253354"/>
-  <text x="68" y="375" fill="#64748B" font-family="Segoe UI, Inter, sans-serif" font-size="11">Ask any AI brain...</text>
-  <rect x="56" y="394" width="252" height="34" rx="10" fill="#10182B" stroke="#253354"/>
-  <text x="69" y="415" fill="#38BDF8" font-family="Segoe UI, sans-serif" font-size="10" font-weight="700">Agent</text>
-  <text x="118" y="415" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="10">Code</text>
-  <text x="163" y="415" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="10">Files</text>
-  <text x="208" y="415" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="10">Git</text>
-  <text x="252" y="415" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="10">Term</text>
+  <rect x="56" y="354" width="252" height="34" rx="8" fill="#101012" stroke="#2C2C32"/>
+  <text x="68" y="375" fill="#71717A" font-family="Segoe UI, Inter, sans-serif" font-size="11">Ask any AI brain...</text>
+  <rect x="56" y="394" width="252" height="34" rx="10" fill="#1B1B1E" stroke="#2C2C32"/>
+  <line x1="65" y1="395" x2="100" y2="395" stroke="#F4F4F5" stroke-width="2"/>
+  <text x="69" y="415" fill="#F4F4F5" font-family="Segoe UI, sans-serif" font-size="10" font-weight="700">Agent</text>
+  <text x="118" y="415" fill="#71717A" font-family="Segoe UI, sans-serif" font-size="10">Code</text>
+  <text x="163" y="415" fill="#71717A" font-family="Segoe UI, sans-serif" font-size="10">Files</text>
+  <text x="208" y="415" fill="#71717A" font-family="Segoe UI, sans-serif" font-size="10">Git</text>
+  <text x="252" y="415" fill="#71717A" font-family="Segoe UI, sans-serif" font-size="10">Term</text>
 
   <!-- Right Panel: Decoupled Rust + C Architecture -->
-  <text x="360" y="64" fill="#38BDF8" font-family="Segoe UI, Inter, sans-serif" font-size="14" font-weight="700">DECOUPLED RUST + C/C++ CORE ENGINE</text>
-  <text x="360" y="85" fill="#94A3B8" font-family="Segoe UI, Inter, sans-serif" font-size="12">One local knowledge base shared across every AI brain and Git workflow mode</text>
+  <text x="360" y="64" fill="#F4F4F5" font-family="Segoe UI, Inter, sans-serif" font-size="14" font-weight="700" letter-spacing="0.04em">DECOUPLED RUST + C/C++ CORE ENGINE</text>
+  <text x="360" y="85" fill="#A1A1AA" font-family="Segoe UI, Inter, sans-serif" font-size="12">One local knowledge base shared across every AI brain and Git workflow mode</text>
 
   <!-- Row 1: Providers -->
-  <rect x="360" y="106" width="554" height="82" rx="12" fill="#10182B" stroke="#253354"/>
-  <text x="378" y="129" fill="#E2E8F0" font-family="Segoe UI, Inter, sans-serif" font-size="13" font-weight="700">1. Swappable AI Brains (incode-providers)</text>
-  <rect x="378" y="142" width="124" height="32" rx="8" fill="#0F2942" stroke="#38BDF8"/>
-  <text x="394" y="162" fill="#BAE6FD" font-family="Segoe UI, sans-serif" font-size="11" font-weight="600">Gemini Free API</text>
-  <rect x="512" y="142" width="128" height="32" rx="8" fill="#17223B" stroke="#334155"/>
-  <text x="526" y="162" fill="#E2E8F0" font-family="Segoe UI, sans-serif" font-size="11">OpenRouter / LAN</text>
-  <rect x="650" y="142" width="122" height="32" rx="8" fill="#17223B" stroke="#334155"/>
-  <text x="665" y="162" fill="#E2E8F0" font-family="Segoe UI, sans-serif" font-size="11">CLI stdin/stdout</text>
-  <rect x="782" y="142" width="116" height="32" rx="8" fill="#17223B" stroke="#22C55E"/>
-  <text x="795" y="162" fill="#86EFAC" font-family="Segoe UI, sans-serif" font-size="11">llama.cpp GGUF</text>
+  <rect x="360" y="106" width="554" height="82" rx="12" fill="#1B1B1E" stroke="#2C2C32"/>
+  <text x="378" y="129" fill="#F4F4F5" font-family="Segoe UI, Inter, sans-serif" font-size="13" font-weight="600">1. Swappable AI Brains (incode-providers)</text>
+  <rect x="378" y="142" width="124" height="32" rx="8" fill="#F4F4F5"/>
+  <text x="394" y="162" fill="#111113" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">Gemini Free API</text>
+  <rect x="512" y="142" width="128" height="32" rx="8" fill="#242428" stroke="#3F3F46"/>
+  <text x="526" y="162" fill="#E4E4E7" font-family="Segoe UI, sans-serif" font-size="11">OpenRouter / LAN</text>
+  <rect x="650" y="142" width="122" height="32" rx="8" fill="#242428" stroke="#3F3F46"/>
+  <text x="665" y="162" fill="#E4E4E7" font-family="Segoe UI, sans-serif" font-size="11">CLI stdin/stdout</text>
+  <rect x="782" y="142" width="116" height="32" rx="8" fill="#242428" stroke="#3F3F46"/>
+  <text x="795" y="162" fill="#E4E4E7" font-family="Segoe UI, sans-serif" font-size="11">llama.cpp GGUF</text>
 
   <!-- Row 2: Core + Index -->
-  <rect x="360" y="204" width="270" height="122" rx="12" fill="#10182B" stroke="#253354"/>
-  <text x="378" y="229" fill="#E2E8F0" font-family="Segoe UI, Inter, sans-serif" font-size="13" font-weight="700">2. Agent &amp; Context (incode-core)</text>
-  <text x="378" y="253" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="11">• Unified VfsProvider (RAM / Disk)</text>
-  <text x="378" y="274" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="11">• .agent-context/ &amp; Context Capsule</text>
-  <text x="378" y="295" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="11">• SecretRedactor + Rollback Stack</text>
-  <text x="378" y="315" fill="#38BDF8" font-family="Segoe UI, sans-serif" font-size="11">• ReAct Tool Loop (read/diff/ast)</text>
+  <rect x="360" y="204" width="270" height="122" rx="12" fill="#1B1B1E" stroke="#2C2C32"/>
+  <text x="378" y="229" fill="#F4F4F5" font-family="Segoe UI, Inter, sans-serif" font-size="13" font-weight="600">2. Agent &amp; Context (incode-core)</text>
+  <text x="378" y="253" fill="#A1A1AA" font-family="Segoe UI, sans-serif" font-size="11">• Unified VfsProvider (RAM / Disk)</text>
+  <text x="378" y="274" fill="#A1A1AA" font-family="Segoe UI, sans-serif" font-size="11">• .agent-context/ &amp; Context Capsule</text>
+  <text x="378" y="295" fill="#A1A1AA" font-family="Segoe UI, sans-serif" font-size="11">• SecretRedactor + Rollback Stack</text>
+  <text x="378" y="315" fill="#E4E4E7" font-family="Segoe UI, sans-serif" font-size="11">• ReAct Tool Loop (read/diff/ast)</text>
 
-  <rect x="644" y="204" width="270" height="122" rx="12" fill="#10182B" stroke="#253354"/>
-  <text x="662" y="229" fill="#E2E8F0" font-family="Segoe UI, Inter, sans-serif" font-size="13" font-weight="700">3. Knowledge Base (incode-index)</text>
-  <text x="662" y="253" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="11">• Tree-sitter (C) Fast ARM64 AST</text>
-  <text x="662" y="274" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="11">• Rust, TS/JS, Python, C Grammars</text>
-  <text x="662" y="295" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="11">• SQLite (C) symbol_index.db</text>
-  <text x="662" y="315" fill="#22C55E" font-family="Segoe UI, sans-serif" font-size="11">• Incremental SHA-256 Re-indexing</text>
+  <rect x="644" y="204" width="270" height="122" rx="12" fill="#1B1B1E" stroke="#2C2C32"/>
+  <text x="662" y="229" fill="#F4F4F5" font-family="Segoe UI, Inter, sans-serif" font-size="13" font-weight="600">3. Knowledge Base (incode-index)</text>
+  <text x="662" y="253" fill="#A1A1AA" font-family="Segoe UI, sans-serif" font-size="11">• Tree-sitter (C) Fast ARM64 AST</text>
+  <text x="662" y="274" fill="#A1A1AA" font-family="Segoe UI, sans-serif" font-size="11">• Rust, TS/JS, Python, C Grammars</text>
+  <text x="662" y="295" fill="#A1A1AA" font-family="Segoe UI, sans-serif" font-size="11">• SQLite (C) + Hybrid RRF Vectors</text>
+  <text x="662" y="315" fill="#E4E4E7" font-family="Segoe UI, sans-serif" font-size="11">• Incremental SHA-256 Re-indexing</text>
 
   <!-- Row 3: Two-Mode Git + Runtime -->
-  <rect x="360" y="342" width="270" height="100" rx="12" fill="#10182B" stroke="#253354"/>
-  <text x="378" y="366" fill="#E2E8F0" font-family="Segoe UI, Inter, sans-serif" font-size="13" font-weight="700">4. Two-Mode Git (incode-git)</text>
-  <text x="378" y="390" fill="#BAE6FD" font-family="Segoe UI, sans-serif" font-size="11">Mode A: Direct GitHub API in RAM</text>
-  <text x="378" y="410" fill="#86EFAC" font-family="Segoe UI, sans-serif" font-size="11">Mode B: libgit2 (C) Local Clone</text>
-  <text x="378" y="430" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="11">1-Tap Upgrade Preserving Dirty Edits</text>
+  <rect x="360" y="342" width="270" height="100" rx="12" fill="#1B1B1E" stroke="#2C2C32"/>
+  <text x="378" y="366" fill="#F4F4F5" font-family="Segoe UI, Inter, sans-serif" font-size="13" font-weight="600">4. Two-Mode Git (incode-git)</text>
+  <text x="378" y="390" fill="#E4E4E7" font-family="Segoe UI, sans-serif" font-size="11">Mode A: Direct GitHub API + OAuth</text>
+  <text x="378" y="410" fill="#E4E4E7" font-family="Segoe UI, sans-serif" font-size="11">Mode B: libgit2 (C) Local Clone</text>
+  <text x="378" y="430" fill="#A1A1AA" font-family="Segoe UI, sans-serif" font-size="11">1-Tap Upgrade Preserving Dirty Edits</text>
 
-  <rect x="644" y="342" width="270" height="100" rx="12" fill="#10182B" stroke="#253354"/>
-  <text x="662" y="366" fill="#E2E8F0" font-family="Segoe UI, Inter, sans-serif" font-size="13" font-weight="700">5. Execution (incode-runtime)</text>
-  <text x="662" y="390" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="11">• WebSocket Shell &lt;-&gt; xterm.js</text>
-  <text x="662" y="410" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="11">• Android PRoot (C) Toolchain Spec</text>
-  <text x="662" y="430" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="11">• Remote SSH Offload Target</text>
+  <rect x="644" y="342" width="270" height="100" rx="12" fill="#1B1B1E" stroke="#2C2C32"/>
+  <text x="662" y="366" fill="#F4F4F5" font-family="Segoe UI, Inter, sans-serif" font-size="13" font-weight="600">5. Execution (incode-runtime)</text>
+  <text x="662" y="390" fill="#A1A1AA" font-family="Segoe UI, sans-serif" font-size="11">• Real OS PTY (portable-pty) + xterm.js</text>
+  <text x="662" y="410" fill="#A1A1AA" font-family="Segoe UI, sans-serif" font-size="11">• Android PRoot (C) Toolchain Spec</text>
+  <text x="662" y="430" fill="#A1A1AA" font-family="Segoe UI, sans-serif" font-size="11">• Remote SSH Offload Target</text>
 </svg>

@@ -1,8 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
-  <rect x="8" y="8" width="112" height="112" rx="28" fill="#0B1222" stroke="#38BDF8" stroke-width="4"/>
-  <rect x="26" y="24" width="76" height="80" rx="14" fill="#111C33" stroke="#253559" stroke-width="3"/>
-  <path d="M48 52L36 64L48 76" stroke="#38BDF8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M80 52L92 64L80 76" stroke="#38BDF8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M68 46L60 82" stroke="#22C55E" stroke-width="6" stroke-linecap="round"/>
-  <circle cx="90" cy="36" r="6" fill="#38BDF8"/>
+  <defs>
+    <mask id="incode-orbit-cut">
+      <rect width="128" height="128" fill="white"/>
+      <circle cx="39.25" cy="39.25" r="14.5" fill="black"/>
+    </mask>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#09090B" stroke="#27272A" stroke-width="2"/>
+  <circle cx="64" cy="64" r="35" stroke="#FFFFFF" stroke-width="16" mask="url(#incode-orbit-cut)"/>
+  <circle cx="39.25" cy="39.25" r="7.2" fill="#FFFFFF"/>
 </svg>
