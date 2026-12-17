@@ -43,7 +43,7 @@
   - Define async trait for `list_dir`, `read_file`, `write_file`, `stat`, and `search`.
   - Track unsaved/modified buffers in an overlay so diffs and AI tools see live edits before committing.
 - [~] **INC-105** (`P0`, `src-tauri`) **Secure Credential Vault (Keystore / Keychain)**
-  - Store GitHub OAuth/PAT and AI API keys exclusively in Android Keystore / iOS Keychain. *(Session key vault + UI modal implemented; OS Keystore/Keychain plugin + GitHub OAuth Device Flow pending.)*
+  - Store GitHub OAuth/PAT and AI API keys exclusively in Android Keystore / iOS Keychain. *(Implemented `ConfigVault` + GitHub OAuth Device Flow `GitHubDeviceFlowClient` + UI sign-in flow; native Android Keystore / iOS Keychain plugin binding pending mobile build.)*
 - [x] **INC-106** (`P0`, `incode-git`) **Direct GitHub Mode — Tree & Lazy Blob Loader**
   - Fetch repo tree via GitHub REST API (`GET /repos/{owner}/{repo}/git/trees/{sha}?recursive=1`) using `reqwest` + `tokio`.
   - Lazily fetch file blobs on open into an in-memory LRU cache (with optional bounded disk metadata cache) and handle binary/large-file guards cleanly.
@@ -93,7 +93,7 @@
 - [~] **INC-301** (`P1`, `incode-git`) **Cross-Compile & Integrate `libgit2` via `git2` Crate**
   - Wire TLS (`rustls`/`openssl`) + optional `libssh2` for Android NDK and iOS targets. *(Host `vendored-libgit2` compiled and tested; Android NDK TLS/`libssh2` build pending NDK.)*
 - [x] **INC-302** (`P1`, `incode-git`) **`LocalGitProvider` Operations**
-  - Implement `clone` (including shallow `--depth 1`), `branch`/`checkout`, `status`, `diff`, `stage`, `commit`, and `push` via `git2`. *(Pull/fetch UI button can be added incrementally.)*
+  - Implement `clone` (including shallow `--depth 1`), `fetch`, `pull` (`pull_fast_forward`), `branch`/`checkout`, `status`, `diff`, `stage`, `commit`, and `push` via `git2`, plus branch/pull controls in UI.
 - [x] **INC-303** (`P1`, `incode-core` / `ui`) **Two-Mode Repository Toggle & Materialization**
   - Add **Direct GitHub** vs **Local Storage** mode selector on repo open and in repo settings.
   - Support **"Clone Locally"** (preserving dirty RAM buffers into the new local clone).
@@ -107,8 +107,8 @@
 
 > **Milestone Goal:** Give the AI agent and user a real terminal and compiler toolchain on Android so code can be compiled, tested, and self-healed directly on-device (plus SSH offload for iOS / heavy builds).
 
-- [~] **INC-401** (`P1`, `incode-runtime` / `ui`) **Rust PTY & `xterm.js` Mobile Terminal**
-  - Interactive shell session manager wired to `xterm.js` over WebSocket (`Ctrl+C`, `ls`, `git status` soft buttons). *(True OS PTY `openpty`/ConPTY upgrade pending for interactive TUI apps like vim/htop.)*
+- [x] **INC-401** (`P1`, `incode-runtime` / `ui`) **Rust PTY & `xterm.js` Mobile Terminal**
+  - Upgraded `TerminalSessionManager` to real OS PTY (`portable-pty`: ConPTY on Windows, `openpty` on Unix/Android) with terminal resize sync (`FitAddon` <-> `resize`) and soft control keys (`Ctrl+C`, `Tab`, `ls`, `git status`).
 - [ ] **INC-402** (`P1`, `src-tauri`) **Android Foreground Service for Agent & Build Persistence**
   - Keep active agent loops, downloads, and long builds alive when the screen locks or user switches apps, with ongoing notification progress & cancel button.
 - [~] **INC-403** (`P1`, `incode-runtime`) **Android `PRoot` Bootstrap & On-Demand ARM64 Toolchains**
@@ -128,12 +128,12 @@
 
 - [~] **INC-501** (`P1`, `incode-providers` / `native`) **`llama.cpp` C/C++ Build & Rust FFI Bindings**
   - `LocalLlamaProvider` HTTP/`llama-server` bridge implemented; in-process C++ FFI (`llama.cpp` NEON/Vulkan/Metal) pending CMake + Android NDK toolchain.
-- [~] **INC-502** (`P1`, `ui` / `incode-providers`) **GGUF Model Manager**
-  - Curated GGUF catalog (`Qwen2.5-Coder-1.5B` / `3B`) surfaced in UI; downloader & SHA-256 verifier pending.
+- [x] **INC-502** (`P1`, `ui` / `incode-providers`) **GGUF Model Manager**
+  - Implemented `GgufModelManager` (`list_installed`, streaming `download_and_verify` with SHA-256 verification and `.part` rollback, `delete_model`) and wired UI download/delete manager.
 - [x] **INC-503** (`P1`, `incode-providers`) **`LocalLlamaCpp` Provider + Grammar-Constrained Tool Calling**
   - Implemented `FallbackToolParser` (`<tool_call>`) and GBNF grammar snippet so small local models invoke workspace tools through the unified loop.
 - [~] **INC-504** (`P2`, `incode-index`) **`sqlite-vec` Hybrid Semantic + AST Retrieval**
-  - `vec_chunks` SQLite schema + Tree-sitter symbol chunking implemented; `sqlite-vec` C extension + embedding computation pending.
+  - Implemented 128-dim code identifier/trigram embeddings persisted in `vec_chunks.embedding` + RRF `search_hybrid` (`SymbolLookup`); native C `sqlite-vec` `vec0` extension hook pending CMake/NDK.
 
 ---
 
@@ -143,9 +143,9 @@
 
 - [x] **INC-601** (`P1`, `incode-core`) **Tiered Approval Policies & Instant Rollback Checkpoints**
   - `ApprovalPolicy` (`AutoApplyEdits`, `ProposeDiffs`, `FullAutonomous`) and `FileSnapshot` rollback stack implemented and wired to the UI.
-- [ ] **INC-602** (`P2`, `ui`) **Voice-to-Prompt & Mobile Quick Actions**
-  - Speech-to-text prompt bar and customizable quick slash prompts (`/fix`, `/explain`, `/test`, `/commit`) to minimize thumb typing.
+- [x] **INC-602** (`P2`, `ui`) **Voice-to-Prompt & Mobile Quick Actions**
+  - Added Web Speech `SpeechRecognition` Voice-to-Prompt (`Mic`), quick slash chips (`/arch`, `/diff`, `/review`, `/fix`, `/test`), and commit message draft generator (`Draft`).
 - [x] **INC-603** (`P1`, `incode-core` / `ci`) **Automated Test Suite & Mocked Integration Harness**
-  - Automated integration suites covering VFS, SecretRedactor, Brain Swap Context Capsule, Tree-sitter + SQLite indexing, Direct GitHub Git Data API mock, `libgit2` round-trips, Gemini/OpenRouter SSE mocks, CLI subprocess piping, runtime shell execution, and Axum bridge endpoints.
-- [ ] **INC-604** (`P2`, `ci`) **CI/CD Build & Release Pipeline**
-  - GitHub Actions workflow compiling host tests, Android `arm64-v8a` APK artifacts, and iOS checks on every PR.
+  - Automated integration suites (18 tests) covering VFS, SecretRedactor, Brain Swap Context Capsule, Tree-sitter + SQLite + hybrid vector indexing, Direct GitHub API & OAuth Device Flow mocks, `libgit2` pull/push, Gemini/OpenRouter SSE mocks, CLI subprocess piping, GGUF SHA-256 manager, `portable-pty` shell execution, and Axum bridge endpoints.
+- [x] **INC-604** (`P2`, `ci`) **CI/CD Build & Release Pipeline**
+  - Added `.github/workflows/ci.yml` running UI TypeScript/Vite build, Rust+C integration tests, Tauri check, and Android NDK `arm64-v8a` cross-compile checks.

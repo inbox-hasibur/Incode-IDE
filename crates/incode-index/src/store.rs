@@ -1,10 +1,11 @@
 use crate::parser::{AstSymbol, parse_source};
+use crate::vector::{cosine_similarity, decode_f32_le, embed_text, encode_f32_le};
 use async_trait::async_trait;
 use chrono::Utc;
 use incode_core::{IncodeError, Result, SymbolLookup, VfsProvider, sha256_hex};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -146,7 +147,7 @@ impl IndexStore {
                 .map_err(|e| IncodeError::Index(e.to_string()))?;
             let mut chunk_stmt = tx
                 .prepare(
-                    "INSERT INTO vec_chunks (file_path, symbol_name, start_line, end_line, content, embedding) VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+                    "INSERT INTO vec_chunks (file_path, symbol_name, start_line, end_line, content, embedding) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 )
                 .map_err(|e| IncodeError::Index(e.to_string()))?;
 
@@ -163,13 +164,16 @@ impl IndexStore {
                     .map_err(|e| IncodeError::Index(e.to_string()))?;
 
                 let chunk_text = slice_chunk(&lines, sym.start_line, sym.end_line);
+                let embed_input = format!("{path} {} {}", sym.name, chunk_text);
+                let embed_blob = encode_f32_le(&embed_text(&embed_input));
                 chunk_stmt
                     .execute(params![
                         path,
                         sym.name,
                         sym.start_line as i64,
                         sym.end_line as i64,
-                        chunk_text
+                        chunk_text,
+                        embed_blob
                     ])
                     .map_err(|e| IncodeError::Index(e.to_string()))?;
             }
@@ -362,6 +366,93 @@ impl IndexStore {
         }
         Ok(md)
     }
+
+    /// Hybrid AST + vector cosine retrieval using Reciprocal Rank Fusion (RRF).
+    pub fn search_hybrid(&self, query: &str, limit: usize) -> Result<Vec<IndexedSymbol>> {
+        let q = query.trim();
+        let cap = limit.max(1);
+        let lexical = self.search_symbols_sync(q, cap * 2)?;
+        if q.is_empty() {
+            return Ok(lexical.into_iter().take(cap).collect());
+        }
+
+        let q_vec = embed_text(q);
+        let mut vector_candidates: Vec<(f32, IndexedSymbol)> = Vec::new();
+        {
+            let conn = self.conn.lock().map_err(|e| IncodeError::Index(e.to_string()))?;
+            let mut stmt = conn
+                .prepare(
+                    "SELECT file_path, symbol_name, start_line, end_line, content, embedding FROM vec_chunks WHERE embedding IS NOT NULL",
+                )
+                .map_err(|e| IncodeError::Index(e.to_string()))?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)? as usize,
+                        row.get::<_, i64>(3)? as usize,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, Vec<u8>>(5)?,
+                    ))
+                })
+                .map_err(|e| IncodeError::Index(e.to_string()))?;
+
+            for row in rows {
+                let (file_path, symbol_name, start_line, end_line, content, blob) =
+                    row.map_err(|e| IncodeError::Index(e.to_string()))?;
+                let vec = decode_f32_le(&blob);
+                let score = cosine_similarity(&q_vec, &vec);
+                if score > 0.12 {
+                    let sig = content
+                        .lines()
+                        .next()
+                        .unwrap_or(&symbol_name)
+                        .trim()
+                        .chars()
+                        .take(160)
+                        .collect();
+                    vector_candidates.push((
+                        score,
+                        IndexedSymbol {
+                            file_path,
+                            kind: "semantic".into(),
+                            name: symbol_name,
+                            signature: sig,
+                            start_line,
+                            end_line,
+                        },
+                    ));
+                }
+            }
+        }
+
+        vector_candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+        // Fuse exact lexical rank and semantic rank via RRF (k = 60)
+        const K: f32 = 60.0;
+        let mut fused: HashMap<(String, String, usize), (f32, IndexedSymbol)> = HashMap::new();
+        for (rank, sym) in lexical.into_iter().enumerate() {
+            let key = (sym.file_path.clone(), sym.name.clone(), sym.start_line);
+            let rrf = 1.0 / (K + rank as f32 + 1.0);
+            fused
+                .entry(key)
+                .and_modify(|(s, _)| *s += rrf)
+                .or_insert((rrf, sym));
+        }
+        for (rank, (_, sym)) in vector_candidates.into_iter().take(cap * 2).enumerate() {
+            let key = (sym.file_path.clone(), sym.name.clone(), sym.start_line);
+            let rrf = 0.85 / (K + rank as f32 + 1.0);
+            fused
+                .entry(key)
+                .and_modify(|(s, _)| *s += rrf)
+                .or_insert((rrf, sym));
+        }
+
+        let mut ranked: Vec<(f32, IndexedSymbol)> = fused.into_values().collect();
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+        Ok(ranked.into_iter().take(cap).map(|(_, s)| s).collect())
+    }
 }
 
 #[async_trait]
@@ -370,7 +461,7 @@ impl SymbolLookup for IndexStore {
         let store = self.clone();
         let q = query.to_string();
         tokio::task::spawn_blocking(move || {
-            let hits = store.search_symbols_sync(&q, limit)?;
+            let hits = store.search_hybrid(&q, limit)?;
             Ok(hits
                 .into_iter()
                 .map(|s| {

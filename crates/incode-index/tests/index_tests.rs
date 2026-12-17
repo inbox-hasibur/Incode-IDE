@@ -77,4 +77,8 @@ async fn sqlite_index_store_indexes_ram_vfs_incrementally() {
     let summary = store.generate_architecture_summary("incode-demo").unwrap();
     assert!(summary.contains("verify_token"));
     assert!(summary.contains("rust"));
+
+    // Hybrid semantic search finds verify_token via natural-language concepts
+    let hybrid = store.search_hybrid("check auth tok", 5).unwrap();
+    assert!(hybrid.iter().any(|s| s.name == "verify_token"));
 }

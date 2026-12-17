@@ -55,7 +55,7 @@ async fn bridge_api_opens_local_workspace_indexes_and_swaps_brains() {
     let parsed: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(parsed["symbols"][0]["name"], "mobile_entry");
 
-    // 3. Swap brain to OpenRouter
+    // 3. Swap brain to OpenRouter and save secret
     let brain_resp = app
         .clone()
         .oneshot(
@@ -69,4 +69,27 @@ async fn bridge_api_opens_local_workspace_indexes_and_swaps_brains() {
         .await
         .unwrap();
     assert_eq!(brain_resp.status(), StatusCode::OK);
+
+    // 4. Hybrid semantic + AST query
+    let hybrid_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/index/hybrid?q=mobile%20entry")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(hybrid_resp.status(), StatusCode::OK);
+    let h_bytes = axum::body::to_bytes(hybrid_resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let h_parsed: Value = serde_json::from_slice(&h_bytes).unwrap();
+    assert_eq!(h_parsed["symbols"][0]["name"], "mobile_entry");
+
+    // 5. Verify selected brain persisted across restart
+    let reloaded = AppEngine::new(data_dir.path());
+    let (active, _) = reloaded.list_brains().await;
+    assert_eq!(active, "openrouter-deepseek");
 }

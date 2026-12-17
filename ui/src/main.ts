@@ -18,11 +18,22 @@ import {
   AstSymbol,
   BrainProfile,
   FileEntry,
+  TerminalConnection,
   WorkspaceInfo,
   api,
 } from "./api";
 
 type TabId = "agent" | "code" | "files" | "git" | "terminal";
+
+interface SpeechRecLike {
+  lang: string;
+  interimResults: boolean;
+  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((ev: unknown) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
 
 class IncodeApp {
   private activeTab: TabId = "agent";
@@ -36,13 +47,19 @@ class IncodeApp {
   private editorView: EditorView | null = null;
   private terminal: Terminal | null = null;
   private fitAddon: FitAddon | null = null;
-  private termSocket: WebSocket | null = null;
+  private termConn: TerminalConnection | null = null;
   private streamingMsgEl: HTMLElement | null = null;
+  private unsubAgent: (() => void) | null = null;
 
   async mount() {
     this.renderShell();
     this.initEditor("");
-    this.connectAgentEvents();
+    this.unsubAgent = api.subscribeAgentEvents((ev) => this.handleAgentEvent(ev));
+    window.addEventListener("resize", () => this.syncTerminalFit());
+    window.addEventListener("beforeunload", () => {
+      this.unsubAgent?.();
+      this.termConn?.close();
+    });
     await this.refreshAll();
   }
 
@@ -84,9 +101,12 @@ class IncodeApp {
                 <button class="pill" data-chip="Explain this project's architecture using the indexed AST symbols.">/arch</button>
                 <button class="pill" data-chip="Review uncommitted changes and summarize risks.">/diff</button>
                 <button class="pill" data-chip="Find bugs or missing edge cases in the active file.">/review</button>
+                <button class="pill" data-chip="Fix any compiler or type issues in the active file.">/fix</button>
+                <button class="pill" data-chip="Write or update unit tests covering the active file.">/test</button>
               </div>
               <div class="row">
                 <textarea id="prompt-input" rows="2" placeholder="Ask any AI brain (context persists across swaps)..."></textarea>
+                <button id="voice-btn" class="btn" style="height: 54px; padding: 8px 10px;" title="Voice to Prompt">Mic</button>
                 <button id="send-prompt" class="btn primary" style="height: 54px;">Send</button>
               </div>
             </div>
@@ -121,7 +141,7 @@ class IncodeApp {
           <section id="pane-files" class="tab-pane">
             <div class="col" style="padding: 10px 12px; border-bottom: 1px solid var(--border); background: var(--surface);">
               <div class="row">
-                <input id="file-filter" placeholder="Filter files or search Tree-sitter AST symbols..." />
+                <input id="file-filter" placeholder="Filter files or hybrid AST + semantic symbol search..." />
                 <button id="reindex-btn" class="btn small">Re-Index</button>
               </div>
             </div>
@@ -159,10 +179,16 @@ class IncodeApp {
               </div>
 
               <div class="card">
-                <h3>Changes & Commit</h3>
+                <h3>Branch, Sync & Commit</h3>
+                <div class="row" style="margin-bottom:8px;">
+                  <select id="branch-select"><option value="">Branch...</option></select>
+                  <button id="new-branch-btn" class="btn small">+ Branch</button>
+                  <button id="pull-btn" class="btn small">Pull</button>
+                </div>
                 <div id="git-status-list" class="col" style="margin-bottom:8px;"></div>
                 <textarea id="commit-msg" rows="2" placeholder="Commit message..."></textarea>
                 <div class="row" style="margin-top:8px;">
+                  <button id="draft-commit-btn" class="btn small">Draft</button>
                   <button id="commit-btn" class="btn primary">Commit</button>
                   <button id="commit-push-btn" class="btn">Commit & Push</button>
                   <button id="refresh-git-btn" class="btn">Refresh</button>
@@ -174,11 +200,12 @@ class IncodeApp {
 
           <!-- TERMINAL TAB -->
           <section id="pane-terminal" class="tab-pane">
-            <div class="row" style="padding: 6px 10px; background: var(--surface); border-bottom: 1px solid var(--border);">
-              <button id="connect-term-btn" class="btn small primary">Connect Shell</button>
+            <div class="row" style="padding: 6px 10px; background: var(--surface); border-bottom: 1px solid var(--border); overflow-x: auto;">
+              <button id="connect-term-btn" class="btn small primary">Connect PTY</button>
               <button class="key-btn" data-term="ls&#13;">ls</button>
               <button class="key-btn" data-term="git status&#13;">git status</button>
               <button class="key-btn" data-term="&#x03;">Ctrl+C</button>
+              <button class="key-btn" data-term="&#x09;">Tab</button>
               <button id="runtime-info-btn" class="btn small">PRoot & GGUF</button>
             </div>
             <div id="term-host" class="term-host"></div>
@@ -215,6 +242,7 @@ class IncodeApp {
     document.getElementById("modal-close")!.onclick = () => this.closeModal();
 
     document.getElementById("send-prompt")!.onclick = () => this.submitPrompt();
+    document.getElementById("voice-btn")!.onclick = () => this.startVoicePrompt();
     document.querySelectorAll<HTMLButtonElement>("[data-chip]").forEach((chip) => {
       chip.onclick = () => {
         (document.getElementById("prompt-input") as HTMLTextAreaElement).value =
@@ -225,7 +253,10 @@ class IncodeApp {
     document.getElementById("ctx-btn")!.onclick = () => this.openContextModal();
     document.getElementById("rollback-btn")!.onclick = async () => {
       const res = await api.rollback();
-      this.appendChat("system-note", res.reverted_path ? `Rolled back ${res.reverted_path}` : "Nothing to undo.");
+      this.appendChat(
+        "system-note",
+        res.reverted_path ? `Rolled back ${res.reverted_path}` : "Nothing to undo."
+      );
       if (res.reverted_path && res.reverted_path === this.activeFilePath) {
         await this.openFile(this.activeFilePath);
       }
@@ -243,23 +274,28 @@ class IncodeApp {
       if (line > 0) this.jumpToLine(line);
     };
 
-    document.getElementById("accessory-bar")!.querySelectorAll<HTMLButtonElement>(".key-btn").forEach((btn) => {
-      btn.onclick = () => {
-        if (!this.editorView) return;
-        const ins = btn.dataset.ins;
-        const act = btn.dataset.act;
-        if (act === "undo") undo(this.editorView);
-        else if (act === "redo") redo(this.editorView);
-        else if (ins !== undefined) {
-          const sel = this.editorView.state.selection.main;
-          this.editorView.dispatch({
-            changes: { from: sel.from, to: sel.to, insert: ins },
-            selection: { anchor: sel.from + (ins === "{}" || ins === "()" || ins === "[]" ? 1 : ins.length) },
-          });
-          this.editorView.focus();
-        }
-      };
-    });
+    document
+      .getElementById("accessory-bar")!
+      .querySelectorAll<HTMLButtonElement>(".key-btn")
+      .forEach((btn) => {
+        btn.onclick = () => {
+          if (!this.editorView) return;
+          const ins = btn.dataset.ins;
+          const act = btn.dataset.act;
+          if (act === "undo") undo(this.editorView);
+          else if (act === "redo") redo(this.editorView);
+          else if (ins !== undefined) {
+            const sel = this.editorView.state.selection.main;
+            this.editorView.dispatch({
+              changes: { from: sel.from, to: sel.to, insert: ins },
+              selection: {
+                anchor: sel.from + (ins === "{}" || ins === "()" || ins === "[]" ? 1 : ins.length),
+              },
+            });
+            this.editorView.focus();
+          }
+        };
+      });
 
     document.getElementById("file-filter")!.oninput = () => this.renderFilesOrSymbols();
     document.getElementById("reindex-btn")!.onclick = async () => {
@@ -278,19 +314,57 @@ class IncodeApp {
         alert((err as Error).message);
       }
     };
+
+    document.getElementById("branch-select")!.onchange = async (e) => {
+      const branch = (e.target as HTMLSelectElement).value;
+      if (!branch) return;
+      try {
+        this.workspace = (await api.gitCheckout(branch, false)).workspace;
+        await this.refreshAll();
+      } catch (err) {
+        alert((err as Error).message);
+      }
+    };
+
+    document.getElementById("new-branch-btn")!.onclick = async () => {
+      const branch = prompt("New branch name:");
+      if (!branch?.trim()) return;
+      try {
+        this.workspace = (await api.gitCheckout(branch.trim(), true)).workspace;
+        await this.refreshAll();
+      } catch (err) {
+        alert((err as Error).message);
+      }
+    };
+
+    document.getElementById("pull-btn")!.onclick = async () => {
+      try {
+        const res = await api.gitPull();
+        this.appendChat("system-note", res.message);
+        await this.refreshAll();
+      } catch (err) {
+        alert((err as Error).message);
+      }
+    };
+
+    document.getElementById("draft-commit-btn")!.onclick = async () => {
+      try {
+        const res = await api.gitCommitDraft();
+        (document.getElementById("commit-msg") as HTMLTextAreaElement).value = res.message;
+      } catch (err) {
+        alert((err as Error).message);
+      }
+    };
+
     document.getElementById("commit-btn")!.onclick = () => this.handleCommit(false);
     document.getElementById("commit-push-btn")!.onclick = () => this.handleCommit(true);
     document.getElementById("refresh-git-btn")!.onclick = () => this.refreshGit();
 
-    document.getElementById("connect-term-btn")!.onclick = () => this.connectTerminal();
+    document.getElementById("connect-term-btn")!.onclick = () => void this.connectTerminal();
     document.querySelectorAll<HTMLButtonElement>("[data-term]").forEach((b) => {
-      b.onclick = () => {
-        if (this.termSocket && this.termSocket.readyState === WebSocket.OPEN) {
-          this.termSocket.send(b.dataset.term ?? "");
-        }
-      };
+      b.onclick = () => this.termConn?.send(b.dataset.term ?? "");
     });
-    document.getElementById("runtime-info-btn")!.onclick = () => this.openRuntimeInfoModal();
+    document.getElementById("runtime-info-btn")!.onclick = () => void this.openRuntimeInfoModal();
   }
 
   private switchTab(tab: TabId) {
@@ -302,10 +376,42 @@ class IncodeApp {
     });
     if (tab === "terminal") {
       this.ensureTerminalMounted();
+      this.syncTerminalFit();
     }
     if (tab === "git") {
       void this.refreshGit();
     }
+  }
+
+  private startVoicePrompt() {
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecLike;
+      webkitSpeechRecognition?: new () => SpeechRecLike;
+    };
+    const Ctor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!Ctor) {
+      alert("Web Speech recognition is not available in this WebView/browser.");
+      return;
+    }
+    const rec = new Ctor();
+    rec.lang = "en-US";
+    rec.interimResults = false;
+    const btn = document.getElementById("voice-btn")!;
+    btn.textContent = "Rec...";
+    rec.onresult = (ev) => {
+      const transcript = ev.results?.[0]?.[0]?.transcript ?? "";
+      if (transcript) {
+        const box = document.getElementById("prompt-input") as HTMLTextAreaElement;
+        box.value = box.value ? `${box.value} ${transcript}` : transcript;
+      }
+    };
+    rec.onerror = () => {
+      btn.textContent = "Mic";
+    };
+    rec.onend = () => {
+      btn.textContent = "Mic";
+    };
+    rec.start();
   }
 
   private initEditor(content: string, path = "") {
@@ -335,7 +441,10 @@ class IncodeApp {
     const p = path.toLowerCase();
     if (p.endsWith(".rs")) return rust();
     if (p.endsWith(".ts") || p.endsWith(".tsx") || p.endsWith(".js") || p.endsWith(".jsx")) {
-      return javascript({ typescript: p.endsWith(".ts") || p.endsWith(".tsx"), jsx: p.endsWith(".tsx") || p.endsWith(".jsx") });
+      return javascript({
+        typescript: p.endsWith(".ts") || p.endsWith(".tsx"),
+        jsx: p.endsWith(".tsx") || p.endsWith(".jsx"),
+      });
     }
     if (p.endsWith(".py")) return python();
     if (p.endsWith(".c") || p.endsWith(".cpp") || p.endsWith(".h")) return cpp();
@@ -412,12 +521,12 @@ class IncodeApp {
         if (syms.symbols.length > 0) {
           const hdr = document.createElement("div");
           hdr.className = "badge";
-          hdr.textContent = `AST Symbols (${syms.symbols.length})`;
+          hdr.textContent = `Hybrid AST + Semantic Hits (${syms.symbols.length})`;
           list.appendChild(hdr);
           for (const sym of syms.symbols) {
             const item = document.createElement("div");
             item.className = "list-item";
-            item.innerHTML = `<span><b>${sym.name}</b> <small style="color:var(--muted)">[${sym.kind}] ${sym.file_path}:${sym.start_line}</small></span>`;
+            item.innerHTML = `<span><b>${this.escapeHtml(sym.name)}</b> <small style="color:var(--muted)">[${this.escapeHtml(sym.kind)}] ${this.escapeHtml(sym.file_path)}:${sym.start_line}</small></span>`;
             item.onclick = async () => {
               await this.openFile(sym.file_path, sym.start_line);
             };
@@ -436,7 +545,7 @@ class IncodeApp {
       const item = document.createElement("div");
       item.className = "list-item";
       item.innerHTML = `
-        <span style="overflow:hidden;text-overflow:ellipsis;">${file.path}</span>
+        <span style="overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(file.path)}</span>
         <span class="badge ${file.dirty ? "dirty" : ""}">${file.dirty ? "dirty" : file.loaded ? "cached" : "lazy"}</span>
       `;
       item.onclick = () => this.openFile(file.path);
@@ -530,11 +639,28 @@ class IncodeApp {
   private async refreshGit() {
     if (!this.workspace) return;
     try {
-      const [statusRes, diffRes] = await Promise.all([api.gitStatus(), api.gitDiff()]);
+      const [statusRes, diffRes, branchRes] = await Promise.all([
+        api.gitStatus(),
+        api.gitDiff(),
+        api.gitBranches().catch(() => ({ branches: [] })),
+      ]);
+      const branchSel = document.getElementById("branch-select") as HTMLSelectElement;
+      branchSel.innerHTML = branchRes.branches.length
+        ? branchRes.branches
+            .map(
+              (b) =>
+                `<option value="${this.escapeHtml(b.name)}" ${b.is_current ? "selected" : ""}>${this.escapeHtml(b.name)}</option>`
+            )
+            .join("")
+        : `<option value="">Branch...</option>`;
+
       const list = document.getElementById("git-status-list")!;
       list.innerHTML = statusRes.entries.length
         ? statusRes.entries
-            .map((e) => `<div class="list-item"><span>${e.path}</span><span class="badge dirty">${e.status}</span></div>`)
+            .map(
+              (e) =>
+                `<div class="list-item"><span>${this.escapeHtml(e.path)}</span><span class="badge dirty">${this.escapeHtml(e.status)}</span></div>`
+            )
             .join("")
         : `<span style="font-size:12px; color:var(--muted);">Working tree clean.</span>`;
       document.getElementById("git-diff-preview")!.textContent =
@@ -581,15 +707,6 @@ class IncodeApp {
     }
   }
 
-  private connectAgentEvents() {
-    const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${proto}//${location.host}/ws/agent`);
-    ws.onmessage = (msg) => {
-      const ev = JSON.parse(msg.data) as AgentEvent;
-      this.handleAgentEvent(ev);
-    };
-  }
-
   private handleAgentEvent(ev: AgentEvent) {
     if (ev.type === "turn_started") {
       this.appendChat("system-note", `${ev.provider} · Context Capsule: ~${ev.capsule_tokens} tokens`);
@@ -623,13 +740,17 @@ class IncodeApp {
     return div;
   }
 
-  private appendDiffCard(proposalId: string, report: { path: string; unified_diff: string; additions: number; deletions: number }, applied: boolean) {
+  private appendDiffCard(
+    proposalId: string,
+    report: { path: string; unified_diff: string; additions: number; deletions: number },
+    applied: boolean
+  ) {
     const feed = document.getElementById("chat-feed")!;
     const card = document.createElement("div");
     card.className = "card";
     card.innerHTML = `
       <div class="row" style="justify-content:space-between; margin-bottom:6px;">
-        <strong>${report.path} (+${report.additions} / -${report.deletions})</strong>
+        <strong>${this.escapeHtml(report.path)} (+${report.additions} / -${report.deletions})</strong>
         <span class="badge ${applied ? "" : "dirty"}">${applied ? "Applied" : "Pending"}</span>
       </div>
       <pre class="diff-box" style="max-height:160px;"></pre>
@@ -660,8 +781,8 @@ class IncodeApp {
       const active = brain.id === this.activeBrainId;
       item.innerHTML = `
         <div>
-          <div style="font-weight:600">${brain.display_name}</div>
-          <small style="color:var(--muted)">${brain.model} · ${(brain.context_window / 1000).toFixed(0)}k ctx</small>
+          <div style="font-weight:600">${this.escapeHtml(brain.display_name)}</div>
+          <small style="color:var(--muted)">${this.escapeHtml(brain.model)} · ${(brain.context_window / 1000).toFixed(0)}k ctx</small>
         </div>
         <span class="badge">${active ? "Active" : brain.is_free_or_offline ? "Free/Local" : "API"}</span>
       `;
@@ -673,18 +794,68 @@ class IncodeApp {
       };
       body.appendChild(item);
     }
+
+    const customCard = document.createElement("div");
+    customCard.className = "card";
+    customCard.innerHTML = `
+      <h3>Add Custom Brain / CLI</h3>
+      <div class="col">
+        <select id="cb-kind">
+          <option value="open_ai_compatible">OpenAI-Compatible / Ollama</option>
+          <option value="open_router">OpenRouter Model</option>
+          <option value="cli_subprocess">CLI Subprocess (stdin/stdout)</option>
+          <option value="local_llama_cpp">Local llama-server</option>
+        </select>
+        <input id="cb-name" placeholder="Display Name (e.g. Local Qwen 7B)" />
+        <input id="cb-model" placeholder="Model ID (e.g. qwen2.5-coder:7b)" />
+        <input id="cb-endpoint" placeholder="Base URL or CLI Command (e.g. http://127.0.0.1:11434/v1)" />
+        <button id="cb-save" class="btn primary">Save & Switch</button>
+      </div>
+    `;
+    body.appendChild(customCard);
+    customCard.querySelector<HTMLButtonElement>("#cb-save")!.onclick = async () => {
+      const kind = (customCard.querySelector("#cb-kind") as HTMLSelectElement).value;
+      const display_name = (customCard.querySelector("#cb-name") as HTMLInputElement).value.trim();
+      const model = (customCard.querySelector("#cb-model") as HTMLInputElement).value.trim();
+      const ep = (customCard.querySelector("#cb-endpoint") as HTMLInputElement).value.trim();
+      if (!display_name || !model) return alert("Enter display name and model.");
+      const id = `custom-${Date.now()}`;
+      const profile: BrainProfile = {
+        id,
+        display_name,
+        kind,
+        model,
+        base_url: kind === "cli_subprocess" ? null : ep || null,
+        command: kind === "cli_subprocess" ? ep || model : null,
+        args: [],
+        context_window: 32000,
+        is_free_or_offline: kind !== "open_router",
+      };
+      await api.upsertBrain(profile);
+      await api.selectBrain(id);
+      await this.refreshAll();
+      this.closeModal();
+    };
   }
 
   private openKeysModal() {
-    const body = this.openModal("API Keys & GitHub Auth");
+    const body = this.openModal("API Keys & GitHub OAuth");
     body.innerHTML = `
       <label style="font-size:12px;color:var(--muted)">Google Gemini API Key (Free Tier Default)</label>
       <input id="key-gemini" type="password" placeholder="AIza..." />
       <label style="font-size:12px;color:var(--muted)">OpenRouter API Key</label>
       <input id="key-openrouter" type="password" placeholder="sk-or-v1-..." />
-      <label style="font-size:12px;color:var(--muted)">GitHub Personal Access Token (for commits / private repos)</label>
+      <label style="font-size:12px;color:var(--muted)">GitHub Personal Access Token</label>
       <input id="key-github" type="password" placeholder="ghp_... / github_pat_..." />
-      <button id="save-keys-btn" class="btn primary">Save Keys to Session Vault</button>
+      <button id="save-keys-btn" class="btn primary">Save Keys to Vault</button>
+      <div class="card" style="margin-top:8px;">
+        <h3>GitHub OAuth Device Flow</h3>
+        <div class="col">
+          <input id="oauth-client-id" placeholder="GitHub OAuth App Client ID" />
+          <button id="oauth-start-btn" class="btn small">Start Device Login</button>
+          <div id="oauth-status" style="font-size:12px; color:var(--muted);"></div>
+        </div>
+      </div>
     `;
     document.getElementById("save-keys-btn")!.onclick = async () => {
       const g = (document.getElementById("key-gemini") as HTMLInputElement).value;
@@ -694,6 +865,25 @@ class IncodeApp {
       if (o) await api.setSecret("openrouter_api_key", o);
       if (gh) await api.setSecret("github_token", gh);
       this.closeModal();
+    };
+
+    document.getElementById("oauth-start-btn")!.onclick = async () => {
+      const clientId = (document.getElementById("oauth-client-id") as HTMLInputElement).value.trim();
+      const statusEl = document.getElementById("oauth-status")!;
+      try {
+        const flow = await api.oauthStart(clientId);
+        statusEl.innerHTML = `Enter code <b>${this.escapeHtml(flow.user_code)}</b> at <a href="${this.escapeHtml(flow.verification_uri)}" target="_blank" style="color:var(--accent)">${this.escapeHtml(flow.verification_uri)}</a> <br/><button id="oauth-poll-btn" class="btn small primary" style="margin-top:6px;">Complete / Poll Sign-In</button>`;
+        document.getElementById("oauth-poll-btn")!.onclick = async () => {
+          const poll = await api.oauthPoll(clientId, flow.device_code);
+          if (poll.status === "authorized") {
+            statusEl.textContent = "GitHub OAuth token saved to Vault.";
+          } else {
+            statusEl.textContent = `OAuth status: ${poll.status}`;
+          }
+        };
+      } catch (err) {
+        statusEl.textContent = (err as Error).message;
+      }
     };
   }
 
@@ -712,22 +902,67 @@ class IncodeApp {
 
   private async openRuntimeInfoModal() {
     const body = this.openModal("Android PRoot Toolchains & Offline GGUF");
-    const [tc, gguf] = await Promise.all([api.toolchains(), api.ggufCatalog()]);
+    const [tc, gguf, inst] = await Promise.all([
+      api.toolchains(),
+      api.ggufCatalog(),
+      api.ggufInstalled(),
+    ]);
     body.innerHTML = `
       <div class="card">
         <h3>Android PRoot Packs (ARM64)</h3>
-        ${tc.toolchains.map((t) => `<div class="list-item"><span>${t.display_name}</span><span class="badge">${t.approx_size_mb} MB</span></div>`).join("")}
+        ${tc.toolchains.map((t) => `<div class="list-item"><span>${this.escapeHtml(t.display_name)}</span><span class="badge">${t.approx_size_mb} MB</span></div>`).join("")}
       </div>
       <div class="card">
-        <h3>Offline llama.cpp Models (Zero Login)</h3>
-        ${gguf.models.map((m) => `<div class="list-item"><span>${m.display_name}</span><span class="badge">${m.approx_size_mb} MB · ${m.min_ram_gb}GB RAM</span></div>`).join("")}
+        <h3>Installed Local GGUF Models</h3>
+        <div id="gguf-installed-list" class="col">
+          ${
+            inst.installed.length
+              ? inst.installed
+                  .map(
+                    (m) =>
+                      `<div class="list-item"><span>${this.escapeHtml(m.filename)}</span><button class="btn small del-gguf" data-file="${this.escapeHtml(m.filename)}">Delete</button></div>`
+                  )
+                  .join("")
+              : `<span style="font-size:12px;color:var(--muted);">No local GGUF models downloaded.</span>`
+          }
+        </div>
+      </div>
+      <div class="card">
+        <h3>Curated Offline Coding Models</h3>
+        ${gguf.models
+          .map(
+            (m) =>
+              `<div class="list-item"><div><div>${this.escapeHtml(m.display_name)}</div><small style="color:var(--muted)">${m.approx_size_mb} MB · ${m.min_ram_gb}GB RAM</small></div><button class="btn small primary dl-gguf" data-url="${this.escapeHtml(m.download_url)}" data-file="${this.escapeHtml(m.filename)}">Download</button></div>`
+          )
+          .join("")}
       </div>
     `;
+
+    body.querySelectorAll<HTMLButtonElement>(".del-gguf").forEach((btn) => {
+      btn.onclick = async () => {
+        await api.ggufDelete(btn.dataset.file!);
+        await this.openRuntimeInfoModal();
+      };
+    });
+    body.querySelectorAll<HTMLButtonElement>(".dl-gguf").forEach((btn) => {
+      btn.onclick = async () => {
+        btn.disabled = true;
+        btn.textContent = "Downloading...";
+        try {
+          await api.ggufDownload(btn.dataset.url!, btn.dataset.file!);
+          await this.openRuntimeInfoModal();
+        } catch (err) {
+          alert((err as Error).message);
+          btn.disabled = false;
+          btn.textContent = "Download";
+        }
+      };
+    });
   }
 
   private ensureTerminalMounted() {
     if (this.terminal) {
-      this.fitAddon?.fit();
+      this.syncTerminalFit();
       return;
     }
     const host = document.getElementById("term-host")!;
@@ -740,23 +975,26 @@ class IncodeApp {
     this.terminal.loadAddon(this.fitAddon);
     this.terminal.open(host);
     this.fitAddon.fit();
-    this.terminal.writeln("Incode Terminal ready. Tap 'Connect Shell' to attach PTY.");
+    this.terminal.writeln("Incode PTY ready. Tap 'Connect PTY' to attach shell.");
     this.terminal.onData((data) => {
-      if (this.termSocket && this.termSocket.readyState === WebSocket.OPEN) {
-        this.termSocket.send(data);
-      }
+      this.termConn?.send(data);
     });
   }
 
-  private connectTerminal() {
+  private syncTerminalFit() {
+    if (this.activeTab !== "terminal" || !this.terminal || !this.fitAddon) return;
+    this.fitAddon.fit();
+    this.termConn?.resize(this.terminal.cols, this.terminal.rows);
+  }
+
+  private async connectTerminal() {
     this.ensureTerminalMounted();
-    this.termSocket?.close();
-    const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${proto}//${location.host}/ws/terminal`);
-    ws.onmessage = (ev) => this.terminal?.write(String(ev.data));
-    ws.onopen = () => this.terminal?.writeln("\r\n[Connected to Incode shell]");
-    ws.onclose = () => this.terminal?.writeln("\r\n[Shell disconnected]");
-    this.termSocket = ws;
+    this.termConn?.close();
+    this.termConn = await api.connectTerminal(
+      (chunk) => this.terminal?.write(chunk),
+      (stateMsg) => this.terminal?.writeln(stateMsg)
+    );
+    this.syncTerminalFit();
   }
 
   private openModal(title: string): HTMLElement {
@@ -775,7 +1013,8 @@ class IncodeApp {
     return str
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 }
 

@@ -1,9 +1,10 @@
-use axum::{Router, body::Body, http::Response, routing::post};
+use axum::{Router, body::Body, http::Response, routing::{get, post}};
 use incode_core::{AgentModel, ChatMessage, CompletionRequest, ModelStreamEvent, canonical_tools};
 use incode_providers::{
-    CliSubprocessProvider, FallbackToolParser, GeminiProvider, OpenAiCompatProvider,
-    ProviderRegistry,
+    CliSubprocessProvider, FallbackToolParser, GeminiProvider, GgufModelManager,
+    OpenAiCompatProvider, ProviderRegistry,
 };
+use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
@@ -132,4 +133,43 @@ async fn cli_subprocess_provider_pipes_stdin_stdout() {
     assert_eq!(reg.active_brain_id, "gemini-free");
     reg.select_brain("openrouter-deepseek").unwrap();
     assert_eq!(reg.active_profile().unwrap().id, "openrouter-deepseek");
+}
+
+#[tokio::test]
+async fn gguf_manager_downloads_verifies_sha256_and_deletes() {
+    let payload: &'static [u8] = b"GGUF_MOCK_WEIGHTS_123456";
+    let expected_sha = hex::encode(Sha256::digest(payload));
+
+    let app = Router::new().route(
+        "/model.gguf",
+        get(move || async move { Body::from(payload) }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let mgr = GgufModelManager::new(dir.path()).unwrap();
+    let url = format!("http://{addr}/model.gguf");
+
+    // Rejects wrong checksum and cleans up .part file
+    assert!(
+        mgr.download_and_verify(&url, "qwen.gguf", Some("0000"))
+            .await
+            .is_err()
+    );
+    assert!(mgr.list_installed().unwrap().is_empty());
+
+    // Succeeds with valid checksum
+    let (installed, sha) = mgr
+        .download_and_verify(&url, "qwen.gguf", Some(&expected_sha))
+        .await
+        .unwrap();
+    assert_eq!(sha, expected_sha);
+    assert_eq!(installed.size_bytes, payload.len() as u64);
+    assert_eq!(mgr.list_installed().unwrap().len(), 1);
+    assert!(mgr.delete_model("qwen.gguf").unwrap());
+    assert!(mgr.list_installed().unwrap().is_empty());
 }

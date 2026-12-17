@@ -4,11 +4,16 @@ use incode_core::{IncodeError, Result, TerminalRunner};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
+use std::sync::{Arc, Mutex as StdMutex};
+use tokio::io::AsyncReadExt;
+use tokio::process::Command;
 use tokio::sync::{RwLock, broadcast, mpsc};
 use uuid::Uuid;
+
+#[cfg(not(target_os = "ios"))]
+use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
+#[cfg(not(target_os = "ios"))]
+use std::io::{Read, Write};
 
 /// Execution mode for `LocalShellExecutor`.
 #[derive(Debug, Clone)]
@@ -113,14 +118,17 @@ impl TerminalRunner for LocalShellExecutor {
     }
 }
 
-/// Interactive streaming shell session handle connected to `xterm.js`.
+/// Interactive streaming PTY session handle connected to `xterm.js`.
 struct InteractiveSession {
-    stdin_tx: mpsc::Sender<String>,
+    stdin_tx: mpsc::UnboundedSender<String>,
     output_tx: broadcast::Sender<String>,
-    child: Arc<RwLock<Option<Child>>>,
+    #[cfg(not(target_os = "ios"))]
+    master: Arc<StdMutex<Box<dyn MasterPty + Send>>>,
+    #[cfg(not(target_os = "ios"))]
+    child: Arc<StdMutex<Box<dyn portable_pty::Child + Send + Sync>>>,
 }
 
-/// Manages live interactive terminal sessions for the UI.
+/// Manages live interactive OS PTY terminal sessions (`ConPTY` on Windows, `openpty` on Unix/Android).
 #[derive(Clone, Default)]
 pub struct TerminalSessionManager {
     sessions: Arc<RwLock<HashMap<String, InteractiveSession>>>,
@@ -135,71 +143,86 @@ impl TerminalSessionManager {
         &self,
         working_dir: impl AsRef<Path>,
     ) -> Result<(String, broadcast::Receiver<String>)> {
-        let session_id = Uuid::new_v4().to_string();
-        let mut cmd = build_interactive_shell_cmd(working_dir.as_ref());
-        cmd.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        #[cfg(target_os = "ios")]
+        {
+            let _ = working_dir;
+            return Err(IncodeError::Runtime(
+                "Local PTY execution is unsupported on iOS; use Remote SSH execution instead."
+                    .into(),
+            ));
+        }
 
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| IncodeError::Runtime(format!("failed to start interactive shell: {e}")))?;
+        #[cfg(not(target_os = "ios"))]
+        {
+            let session_id = Uuid::new_v4().to_string();
+            let dir = working_dir.as_ref().to_path_buf();
 
-        let mut stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| IncodeError::Runtime("missing stdin on shell".into()))?;
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
+            let pty_system = native_pty_system();
+            let pair = pty_system
+                .openpty(PtySize {
+                    rows: 24,
+                    cols: 80,
+                    pixel_width: 0,
+                    pixel_height: 0,
+                })
+                .map_err(|e| IncodeError::Runtime(format!("failed to allocate PTY: {e}")))?;
 
-        let (stdin_tx, mut stdin_rx) = mpsc::channel::<String>(64);
-        let (output_tx, output_rx) = broadcast::channel::<String>(256);
-        let child_arc = Arc::new(RwLock::new(Some(child)));
+            let mut cmd = build_pty_command(&dir);
+            cmd.env("TERM", "xterm-256color");
 
-        tokio::spawn(async move {
-            while let Some(data) = stdin_rx.recv().await {
-                if stdin.write_all(data.as_bytes()).await.is_err() {
-                    break;
+            let child = pair
+                .slave
+                .spawn_command(cmd)
+                .map_err(|e| IncodeError::Runtime(format!("failed to spawn PTY shell: {e}")))?;
+            drop(pair.slave);
+
+            let mut reader = pair
+                .master
+                .try_clone_reader()
+                .map_err(|e| IncodeError::Runtime(format!("failed to clone PTY reader: {e}")))?;
+            let mut writer = pair
+                .master
+                .take_writer()
+                .map_err(|e| IncodeError::Runtime(format!("failed to acquire PTY writer: {e}")))?;
+
+            let (stdin_tx, mut stdin_rx) = mpsc::unbounded_channel::<String>();
+            let (output_tx, output_rx) = broadcast::channel::<String>(256);
+
+            let out_tx_clone = output_tx.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                loop {
+                    match reader.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            let chunk = String::from_utf8_lossy(&buf[..n]).into_owned();
+                            let _ = out_tx_clone.send(chunk);
+                        }
+                    }
                 }
-                let _ = stdin.flush().await;
-            }
-        });
+            });
 
-        if let Some(out) = stdout {
-            let tx = output_tx.clone();
-            tokio::spawn(async move {
-                let mut reader = BufReader::new(out);
-                let mut buf = [0u8; 2048];
-                while let Ok(n) = reader.read(&mut buf).await {
-                    if n == 0 {
+            std::thread::spawn(move || {
+                while let Some(data) = stdin_rx.blocking_recv() {
+                    if writer.write_all(data.as_bytes()).is_err() {
                         break;
                     }
-                    let chunk = String::from_utf8_lossy(&buf[..n]).into_owned();
-                    let _ = tx.send(chunk);
+                    let _ = writer.flush();
                 }
             });
+
+            self.sessions.write().await.insert(
+                session_id.clone(),
+                InteractiveSession {
+                    stdin_tx,
+                    output_tx,
+                    master: Arc::new(StdMutex::new(pair.master)),
+                    child: Arc::new(StdMutex::new(child)),
+                },
+            );
+
+            Ok((session_id, output_rx))
         }
-
-        if let Some(err) = stderr {
-            let tx = output_tx.clone();
-            tokio::spawn(async move {
-                let mut lines = BufReader::new(err).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    let _ = tx.send(format!("{line}\r\n"));
-                }
-            });
-        }
-
-        self.sessions.write().await.insert(
-            session_id.clone(),
-            InteractiveSession {
-                stdin_tx,
-                output_tx,
-                child: child_arc,
-            },
-        );
-
-        Ok((session_id, output_rx))
     }
 
     pub async fn send_input(&self, session_id: &str, data: &str) -> Result<()> {
@@ -209,8 +232,34 @@ impl TerminalSessionManager {
             .ok_or_else(|| IncodeError::NotFound(format!("terminal session `{session_id}`")))?;
         sess.stdin_tx
             .send(data.to_string())
-            .await
             .map_err(|e| IncodeError::Runtime(e.to_string()))
+    }
+
+    pub async fn resize(&self, session_id: &str, cols: u16, rows: u16) -> Result<()> {
+        #[cfg(target_os = "ios")]
+        {
+            let _ = (session_id, cols, rows);
+            return Ok(());
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            let guard = self.sessions.read().await;
+            let sess = guard.get(session_id).ok_or_else(|| {
+                IncodeError::NotFound(format!("terminal session `{session_id}`"))
+            })?;
+            let master = sess
+                .master
+                .lock()
+                .map_err(|e| IncodeError::Runtime(e.to_string()))?;
+            master
+                .resize(PtySize {
+                    rows: rows.max(4),
+                    cols: cols.max(10),
+                    pixel_width: 0,
+                    pixel_height: 0,
+                })
+                .map_err(|e| IncodeError::Runtime(e.to_string()))
+        }
     }
 
     pub async fn subscribe(&self, session_id: &str) -> Result<broadcast::Receiver<String>> {
@@ -222,10 +271,11 @@ impl TerminalSessionManager {
     }
 
     pub async fn kill(&self, session_id: &str) -> Result<()> {
+        #[cfg(not(target_os = "ios"))]
         if let Some(sess) = self.sessions.write().await.remove(session_id)
-            && let Some(mut child) = sess.child.write().await.take()
+            && let Ok(mut child) = sess.child.lock()
         {
-            let _ = child.kill().await;
+            let _ = child.kill();
         }
         Ok(())
     }
@@ -247,17 +297,15 @@ fn build_host_shell_cmd(command: &str, working_dir: &Path) -> Command {
     }
 }
 
-fn build_interactive_shell_cmd(working_dir: &Path) -> Command {
+#[cfg(not(target_os = "ios"))]
+fn build_pty_command(working_dir: &Path) -> CommandBuilder {
     #[cfg(target_os = "windows")]
-    {
-        let mut cmd = Command::new("cmd.exe");
-        cmd.arg("/Q").current_dir(working_dir);
-        cmd
-    }
+    let mut cmd = CommandBuilder::new("cmd.exe");
     #[cfg(not(target_os = "windows"))]
-    {
-        let mut cmd = Command::new("/bin/sh");
-        cmd.arg("-i").current_dir(working_dir);
-        cmd
-    }
+    let mut cmd = {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+        CommandBuilder::new(shell)
+    };
+    cmd.cwd(working_dir);
+    cmd
 }

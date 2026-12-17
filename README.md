@@ -70,8 +70,8 @@ Switch between **Google Gemini Free API**, **OpenRouter**, **local CLI agents**,
 
 ## Current Status & Roadmap
 
-- **Verified on Host (`x86_64`):** All 6 Rust + C core crates compile and pass 15 integration tests (`incode-core`, `incode-index`, `incode-git`, `incode-providers`, `incode-runtime`, `incode-bridge`), `cargo check -p incode-tauri` passes, and the `ui/` production Vite + TypeScript bundle builds cleanly.
-- **Upcoming Mobile Hardware Milestones:** Android NDK `.apk` cross-compilation (`SPIKE-01`), Android `W^X` / `PRoot` execution verification (`SPIKE-02`), in-process C++ `llama.cpp` + `sqlite-vec` bindings (`SPIKE-03`, `INC-501`, `INC-504`), and OS Keystore/Keychain vault integration (`INC-105`). See [docs/backlog.md](docs/backlog.md) for full task status.
+- **Verified on Host (`x86_64`):** All 6 Rust + C core crates compile and pass 18 integration tests (`incode-core`, `incode-index`, `incode-git`, `incode-providers`, `incode-runtime`, `incode-bridge`), `cargo check -p incode-tauri` passes, and the `ui/` TypeScript + Vite bundle (including `@tauri-apps/api` IPC bridge, CodeMirror 6, and xterm.js) builds cleanly.
+- **CI & Upcoming Mobile Hardware Milestones:** GitHub Actions CI (`.github/workflows/ci.yml`) validates UI builds, Rust/C tests, Tauri checks, and Android NDK `arm64-v8a` compilation. Remaining device-side milestones include physical Android `.apk` / `PRoot` verification (`SPIKE-01`, `SPIKE-02`), native C++ `llama.cpp` + `sqlite-vec` CMake builds (`SPIKE-03`, `INC-501`), and mobile Keystore/Keychain plugin wiring (`INC-105`). See [docs/backlog.md](docs/backlog.md) for full task status.
 
 ---
 

@@ -13,6 +13,8 @@ Incode-IDE/
 ├── Cargo.toml                              # Workspace manifest + dev/test debug=0 profile
 ├── README.md                               # Visitor-friendly project showcase, badges, preview, quick-start
 ├── .gitignore                              # Excludes target/, node_modules/, ui/dist/, src-tauri/gen/, *.db, .agent-context/
+├── .github/
+│   └── workflows/ci.yml                    # GitHub Actions CI: UI build, Rust/C tests, Tauri & Android NDK checks
 │
 ├── docs/
 │   ├── about-project.md                    # Problems, solutions, non-tech & tech summary
@@ -36,50 +38,53 @@ Incode-IDE/
 │   │   │   └── agent.rs                    # AgentModel trait, canonical_tools, AgentSession, ApprovalPolicy
 │   │   └── tests/core_tests.rs             # 5 tests: path jail, redactor, RamVfs, LocalVfs, Brain Swap
 │   │
-│   ├── incode-index/                       # C Tree-sitter AST parsers + C SQLite symbol/edge store
+│   ├── incode-index/                       # C Tree-sitter AST parsers + C SQLite symbol/edge/vector store
 │   │   ├── Cargo.toml
 │   │   ├── src/
 │   │   │   ├── lib.rs
 │   │   │   ├── parser.rs                   # LanguageKind, parse_source (Rust, TS/TSX/JS, Python, C)
-│   │   │   └── store.rs                    # IndexStore (symbol_index.db), SymbolLookup impl
-│   │   └── tests/index_tests.rs            # 2 tests: 4-language Tree-sitter parsing, incremental RamVfs SQLite indexing
+│   │   │   ├── store.rs                    # IndexStore (symbol_index.db), search_hybrid (RRF), SymbolLookup impl
+│   │   │   └── vector.rs                   # 128-dim identifier+trigram embedder, f32 LE encoding, cosine similarity
+│   │   └── tests/index_tests.rs            # 2 tests: 4-language Tree-sitter parsing, incremental + hybrid search
 │   │
-│   ├── incode-git/                         # Two-Mode GitHub engine: Direct RAM API + local C libgit2
+│   ├── incode-git/                         # Two-Mode GitHub engine: Direct RAM API + OAuth + local C libgit2
 │   │   ├── Cargo.toml
 │   │   ├── src/
 │   │   │   ├── lib.rs
 │   │   │   ├── types.rs                    # RepoMode, GitHubRepoRef, GitStatusEntry, GitBranchInfo, GitCommitSummary
 │   │   │   ├── github_direct.rs            # DirectGitHubClient, GitHubBlobLoader, atomic Git Data API commit
-│   │   │   └── local_git.rs                # LocalGitEngine (git2/libgit2), materialize_direct_to_local
-│   │   └── tests/git_tests.rs              # 2 tests: Axum GitHub mock commit, bare-repo libgit2 clone/push/materialize
+│   │   │   ├── github_oauth.rs             # GitHubDeviceFlowClient (OAuth Device Flow start & poll)
+│   │   │   └── local_git.rs                # LocalGitEngine (clone/fetch/pull/commit/push), materialize_direct_to_local
+│   │   └── tests/git_tests.rs              # 3 tests: GitHub mock commit, bare-repo libgit2 pull/push, OAuth mock
 │   │
-│   ├── incode-providers/                   # Swappable AI brain implementations & registry
+│   ├── incode-providers/                   # Swappable AI brain implementations, GGUF manager & registry
 │   │   ├── Cargo.toml
 │   │   ├── src/
 │   │   │   ├── lib.rs
 │   │   │   ├── gemini.rs                   # GeminiProvider (Google AI Studio SSE + functionCall/functionResponse)
 │   │   │   ├── openai_compat.rs            # OpenAiCompatProvider (OpenRouter + custom OpenAI SSE + tool_calls)
 │   │   │   ├── cli_agent.rs                # CliSubprocessProvider (incode.cli.v1 stdin/stdout JSON lines)
-│   │   │   ├── llama_local.rs              # LocalLlamaProvider, FallbackToolParser, curated_gguf_models
+│   │   │   ├── llama_local.rs              # LocalLlamaProvider, FallbackToolParser, GgufModelManager (SHA-256)
 │   │   │   └── registry.rs                 # ProviderRegistry, BrainProfile, ProviderKind
-│   │   └── tests/provider_tests.rs         # 3 tests: fallback parser, Gemini+OpenRouter SSE mocks, CLI stdin/stdout
+│   │   └── tests/provider_tests.rs         # 4 tests: fallback parser, Gemini+OpenRouter SSE, CLI pipe, GGUF verify
 │   │
-│   ├── incode-runtime/                     # Command runner, interactive shell sessions, Android PRoot & SSH specs
+│   ├── incode-runtime/                     # Command runner, portable-pty OS PTY sessions, Android PRoot & SSH specs
 │   │   ├── Cargo.toml
 │   │   ├── src/
 │   │   │   ├── lib.rs
-│   │   │   ├── runner.rs                   # LocalShellExecutor (TerminalRunner impl), TerminalSessionManager
+│   │   │   ├── runner.rs                   # LocalShellExecutor, TerminalSessionManager (ConPTY/openpty + resize)
 │   │   │   └── proot.rs                    # PRootConfig, available_toolchains, RemoteSshTarget
-│   │   └── tests/runtime_tests.rs          # 2 tests: shell command execution, PRoot bind args
+│   │   └── tests/runtime_tests.rs          # 3 tests: shell execution, PRoot binds, ConPTY/openpty resize & echo
 │   │
-│   └── incode-bridge/                      # Shared AppEngine + Axum HTTP/WS server serving UI
+│   └── incode-bridge/                      # Shared AppEngine + vault + Axum HTTP/WS server serving UI
 │       ├── Cargo.toml
 │       ├── src/
 │       │   ├── lib.rs
-│       │   ├── engine.rs                   # AppEngine, ActiveWorkspace, WorkspaceInfo
-│       │   ├── server.rs                   # Axum router (/api/*, /ws/agent, /ws/terminal, ServeDir ui/dist)
+│       │   ├── engine.rs                   # AppEngine, ActiveWorkspace, WorkspaceInfo, OAuth/GGUF/Git orchestration
+│       │   ├── server.rs                   # Axum router (/api/*, /ws/agent, /ws/terminal + resize, ServeDir)
+│       │   ├── vault.rs                    # ConfigVault (config.json preferences + 0600 vault.json secrets)
 │       │   └── main.rs                     # Standalone binary entrypoint (127.0.0.1:4173)
-│       └── tests/bridge_tests.rs           # 1 test: open-local -> AST search -> brain select
+│       └── tests/bridge_tests.rs           # 1 test: open-local -> AST/hybrid search -> brain swap & persistence
 │
 ├── src-tauri/                              # Tauri 2.0 Mobile + Desktop shell
 │   ├── Cargo.toml                          # Crate types: staticlib, cdylib, rlib
@@ -89,16 +94,16 @@ Incode-IDE/
 │   ├── icons/                              # 32x32.png, 128x128.png, icon.png, icon.ico
 │   └── src/
 │       ├── main.rs                         # Desktop binary -> incode_tauri_lib::run()
-│       └── lib.rs                          # #[cfg_attr(mobile, tauri::mobile_entry_point)] + 25 #[tauri::command]s
+│       └── lib.rs                          # #[cfg_attr(mobile, tauri::mobile_entry_point)] + 41 #[tauri::command]s
 │
-└── ui/                                     # Mobile-first TypeScript + CodeMirror 6 + xterm.js frontend
-    ├── package.json                        # Vite 6, TypeScript 5.8, CodeMirror 6, xterm.js
-    ├── tsconfig.json                       # Strict ES2022 DOM config
+└── ui/                                     # Mobile-first TypeScript + CodeMirror 6 + xterm.js + Tauri IPC frontend
+    ├── package.json                        # Vite 6, TypeScript 5.8, @tauri-apps/api, CodeMirror 6, xterm.js
+    ├── tsconfig.json                       # Strict ESNext DOM config
     ├── vite.config.ts                      # Dev proxy (/api, /ws -> 127.0.0.1:4173), builds to ui/dist/
     ├── index.html                          # Mobile viewport-fit=cover HTML root
     └── src/
-        ├── api.ts                          # Typed HTTP client & TypeScript models matching Rust JSON
-        ├── main.ts                         # IncodeApp controller (5 tabs, CodeMirror 6, xterm.js, WebSockets)
+        ├── api.ts                          # Dual Tauri invoke/listen + HTTP/WS client & TypeScript models
+        ├── main.ts                         # IncodeApp (5 tabs, Voice prompt, Custom Brain, OAuth, GGUF, PTY resize)
         └── styles.css                      # Mobile dark theme, safe-area padding, diff boxes, accessory bar
 ```
 
@@ -161,40 +166,45 @@ flowchart TD
 
 ### 3.2 `crates/incode-index`
 - **`parser.rs`:** `parse_source(path, source)` dispatches by file extension (`.rs`, `.tsx`, `.ts`, `.js`/`.jsx`/`.mjs`, `.py`, `.c`/`.h`) to native C Tree-sitter grammars and walks all AST nodes collecting `AstSymbol` (`kind`, `name`, `signature`, `start_line`, `end_line`) and `AstEdge` (`use` / `import` / `include`).
+- **`vector.rs`:** Computes L2-normalized 128-dim semantic embeddings (`embed_text`) over code subwords and trigrams, encodes/decodes float32 little-endian BLOBs, and calculates `cosine_similarity`.
 - **`store.rs` (`IndexStore`):**
   - SQLite schema (`WAL` + `foreign_keys = ON`): `files`, `symbols` (indexed on `name`, `file_path`), `edges`, and `vec_chunks`.
-  - `index_file`: compares SHA-256 against `files.sha256`; skips unchanged files; otherwise deletes and re-inserts `files`, `symbols`, `vec_chunks`, and `edges` inside a single SQLite transaction.
+  - `index_file`: compares SHA-256 against `files.sha256`; skips unchanged files; otherwise deletes and re-inserts `files`, `symbols`, `vec_chunks` (with 128-dim float32 embedding BLOBs), and `edges` inside a single SQLite transaction.
+  - `search_hybrid`: combines exact SQLite lexical matches and `vec_chunks` cosine similarity using Reciprocal Rank Fusion (RRF).
   - `generate_architecture_summary`: reads `files` inside a scoped `{ let conn = self.conn.lock()... }` block and drops the mutex guard *before* calling `self.search_symbols_sync("", 40)` (prevents re-entrant `std::sync::Mutex` deadlock!).
-  - Implements `incode_core::SymbolLookup` via `tokio::task::spawn_blocking`.
+  - Implements `incode_core::SymbolLookup` via `tokio::task::spawn_blocking` calling `search_hybrid`.
 
 ### 3.3 `crates/incode-git`
 - **`github_direct.rs` (`DirectGitHubClient`):**
   - `load_into_ram_vfs`: `GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1` -> filters `type == "blob"` -> seeds `RamVfs` with `GitHubBlobLoader` (decodes base64 blobs lazily on `read_file`).
   - `commit_ram_changes`: requires `token`, gathers `ram_vfs.dirty_changes()`, executes Git Data API sequence (`GET ref` -> `GET commit` -> `POST blobs` -> `POST trees` -> `POST commits` -> `PATCH ref` or `POST refs` for new branch), then calls `ram_vfs.commit_overlay`.
+- **`github_oauth.rs` (`GitHubDeviceFlowClient`):** Implements GitHub OAuth Device Flow (`start_device_flow` -> `poll_access_token` handling `Pending`, `SlowDown`, `Authorized`, `Expired`, `Denied`).
 - **`local_git.rs` (`LocalGitEngine`):**
-  - Wraps `git2` (`vendored-libgit2` C library): `init_repo`, `clone_repo` (optional `branch`, `shallow_depth`, `userpass_plaintext` token callback), `ensure_agent_context_excluded` (appends `.agent-context/`, `symbol_index.db`, `symbol_index.db-*` to `.git/info/exclude`), `status`, `diff_workdir`, `branches`, `checkout_branch`, `stage_and_commit`, `push`, and `recent_commits`.
+  - Wraps `git2` (`vendored-libgit2` C library) sharing `build_remote_callbacks`: `init_repo`, `clone_repo`, `ensure_agent_context_excluded`, `status`, `diff_workdir`, `branches`, `checkout_branch`, `stage_and_commit`, `fetch`, `pull_fast_forward`, `push`, and `recent_commits`.
   - `materialize_direct_to_local`: clones repository to disk and writes/deletes dirty RAM buffer overlay changes on top.
 
 ### 3.4 `crates/incode-providers`
 - **`gemini.rs` (`GeminiProvider`):** POSTs to `{base_url}/v1beta/models/{model}:streamGenerateContent?alt=sse&key={api_key}`, encodes `system_instruction`, `contents`, and `functionDeclarations`, parses SSE `data:` chunks for `text`, `thought`, `functionCall`, and `usageMetadata`.
 - **`openai_compat.rs` (`OpenAiCompatProvider`):** POSTs `stream: true` to `{base_url}/chat/completions`, attaches `HTTP-Referer` & `X-Title` when `provider_tag == "openrouter"`, parses `delta.reasoning_content`/`delta.reasoning`, `delta.content`, and stitches chunked `delta.tool_calls` via `PendingToolAcc` (`BTreeMap<usize, PendingToolAcc>`).
 - **`cli_agent.rs` (`CliSubprocessProvider`):** Spawns subprocess, writes one JSON line (`protocol: "incode.cli.v1"`) to `stdin`, parses `ModelStreamEvent` JSON lines on `stdout` or falls back to accumulating plain text and running `FallbackToolParser::extract`.
-- **`llama_local.rs` (`LocalLlamaProvider`, `FallbackToolParser`):**
+- **`llama_local.rs` (`LocalLlamaProvider`, `FallbackToolParser`, `GgufModelManager`):**
   - `FallbackToolParser`: appends XML tool schema prompt (`<tool_call>{"name":...,"arguments":...}</tool_call>`) and extracts tool blocks via regex; provides `gbnf_tool_grammar()`.
   - `LocalLlamaProvider`: connects to `llama-server` via `OpenAiCompatProvider` when `server_url` is set; returns an explicit configuration message when native in-process C++ FFI (`llama-native`) is not compiled.
+  - `GgufModelManager`: lists installed `.gguf` files, downloads models via `.part` streaming with optional SHA-256 verification and cleanup on mismatch, and safely deletes installed models.
 - **`registry.rs` (`ProviderRegistry`):** Ships 5 default brains (`gemini-free` active by default, `openrouter-claude`, `openrouter-deepseek`, `local-ollama`, `local-llamacpp`), resolves keys from `secrets` map or env vars (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`).
 
 ### 3.5 `crates/incode-runtime`
 - **`runner.rs`:**
   - `LocalShellExecutor`: runs `powershell -NoLogo -NoProfile -Command` (Windows) or `/bin/sh -c` (Unix) or `PRootConfig` args, enforces `timeout_secs`, caps combined `stdout+stderr` to `12_000` trailing chars.
-  - `TerminalSessionManager`: spawns interactive `cmd.exe /Q` or `/bin/sh -i` keyed by UUID, pipes `stdin_tx` and `broadcast::Sender<String>` `output_tx`.
+  - `TerminalSessionManager`: allocates OS PTY (`portable-pty`: ConPTY on Windows, `openpty` on Unix/Android, unsupported error on iOS) with dedicated reader/writer threads, supports `resize(session_id, cols, rows)`, `send_input`, `subscribe`, and `kill`.
 - **`proot.rs`:** `PRootConfig::build_command_args` builds `-0 -r <rootfs> -b /dev -b /proc -b <ws>:/workspace -w /workspace /bin/sh -lc <cmd>`, `available_toolchains()` returns Python, Node.js, Clang/LLVM, and Rust ARM64 pack metadata.
 
 ### 3.6 `crates/incode-bridge` & `src-tauri`
+- **`vault.rs` (`ConfigVault`):** Persists non-secret config (`config.json`: active brain, custom profiles, OAuth client ID) and app-private secrets (`vault.json` with `0600` on Unix) under `data_dir`.
 - **`engine.rs` (`AppEngine`):**
-  - Holds `data_dir`, `workspace: Arc<RwLock<Option<ActiveWorkspace>>>`, `providers`, `github_token`, `terminal_mgr`, and `event_tx: broadcast::Sender<AgentEvent>`.
+  - Holds `data_dir`, `vault`, `workspace: Arc<RwLock<Option<ActiveWorkspace>>>`, `providers`, `github_token`, `terminal_mgr`, and `event_tx: broadcast::Sender<AgentEvent>`.
   - Local repos clone into `<data_dir>/repos/<owner>__<repo>`; Direct GitHub `.agent-context/` persists under `<data_dir>/contexts/<owner>__<repo>`.
-  - Note on `select_brain`: acquires write lock on `providers` to select and build `model`, releases lock, then calls `session.notify_brain_swap` forwarding emitted `mpsc` events into `self.event_tx`.
+  - Note on `select_brain`: acquires write lock on `providers` to select and build `model`, releases lock, persists active brain ID to `ConfigVault`, then calls `session.notify_brain_swap` forwarding emitted `mpsc` events into `self.event_tx`.
 - **`server.rs` HTTP & WebSocket Endpoints:**
 
 | Method & Path | Handler (`server.rs`) | `AppEngine` Method |
@@ -211,18 +221,27 @@ flowchart TD
 | `GET /api/files/diff?path=...` | `dirty_diff` | `dirty_diff` |
 | `POST /api/index/rebuild` | `rebuild_index` | `index_workspace` |
 | `GET /api/index/symbols?q=...` | `search_symbols` | `search_symbols` |
+| `GET /api/index/hybrid?q=...` | `search_hybrid` | `search_hybrid` |
 | `GET /api/index/file-symbols?path=...` | `file_symbols` | `file_symbols` |
 | `GET /api/context` | `get_context` | `context_snapshot` |
 | `GET /api/git/status` | `git_status` | `git_status` |
 | `GET /api/git/diff` | `git_diff` | `git_diff_text` |
 | `GET /api/git/branches` | `git_branches` | `git_branches` |
+| `POST /api/git/checkout` | `git_checkout` | `git_checkout` |
+| `POST /api/git/pull` | `git_pull` | `git_pull` |
 | `GET /api/git/commits` | `git_commits` | `git_recent_commits` |
 | `POST /api/git/commit` | `git_commit` | `git_commit_and_optional_push` |
+| `GET /api/git/commit-draft` | `git_commit_draft` | `generate_commit_message` |
+| `POST /api/git/oauth/start` | `oauth_start` | `oauth_device_start` |
+| `POST /api/git/oauth/poll` | `oauth_poll` | `oauth_device_poll` |
 | `GET /api/brains` | `list_brains` | `list_brains` |
 | `POST /api/brains/select` | `select_brain` | `select_brain` |
 | `POST /api/brains/upsert` | `upsert_brain` | `upsert_brain` |
 | `POST /api/secrets` | `set_secret` | `set_secret` |
 | `GET /api/models/gguf` | `gguf_catalog` | `gguf_catalog` |
+| `GET /api/models/gguf/installed` | `gguf_installed` | `gguf_installed` |
+| `POST /api/models/gguf/download` | `gguf_download` | `gguf_download` |
+| `POST /api/models/gguf/delete` | `gguf_delete` | `gguf_delete` |
 | `GET /api/runtime/toolchains` | `toolchains` | `toolchains` |
 | `POST /api/agent/prompt` | `run_prompt` | `run_agent_prompt` |
 | `GET /api/agent/history` | `chat_history` | `chat_history` |
@@ -230,21 +249,19 @@ flowchart TD
 | `POST /api/agent/rollback` | `rollback` | `rollback_snapshot` |
 | `POST /api/agent/policy` | `set_policy` | `set_approval_policy` |
 | `GET /ws/agent` | `ws_agent_events` | `subscribe_events` |
-| `GET /ws/terminal` | `ws_terminal` | `terminal_mgr.spawn_shell` |
+| `GET /ws/terminal` | `ws_terminal` | `terminal_mgr.spawn_shell` (+ resize JSON control) |
 
-- **`src-tauri/src/lib.rs`:** Registers 25 `#[tauri::command]` handlers backed by `TauriAppState { engine: AppEngine }` and spawns a background task forwarding `engine.subscribe_events()` to Tauri event `"agent-event"`.
+- **`src-tauri/src/lib.rs`:** Registers 41 `#[tauri::command]` handlers backed by `TauriAppState { engine: AppEngine }` (full feature parity with `server.rs` plus `terminal_spawn`, `terminal_send`, `terminal_resize`, `terminal_kill`) and spawns background tasks bridging `agent-event` and `terminal-output` to the WebView.
 
 ---
 
 ## 4. Frontend Details (`ui/`)
 
 - **`ui/src/api.ts`:**
-  - Exposes `api.*` typed async methods calling `requestJson` (`fetch("/api/...", ...)`).
-  - *Integration note:* Currently targets HTTP/WS routes served by `incode-bridge` (or Vite proxy on `:5173` -> `:4173`). Switching dynamically to Tauri's `invoke()` when `window.__TAURI_INTERNALS__` is present is an open integration step for native Android/iOS builds.
+  - Dual transport layer: detects `isTauriRuntime()` (`"__TAURI_INTERNALS__" in window`) to route calls automatically via `@tauri-apps/api/core` `invoke` & `@tauri-apps/api/event` `listen`, or falls back seamlessly to `fetch("/api/...")` + WebSockets (`/ws/agent`, `/ws/terminal`) when running via `incode-bridge` or Vite dev server.
 - **`ui/src/main.ts` (`IncodeApp`):**
-  - **State:** `activeTab` (`agent` | `code` | `files` | `git` | `terminal`), `workspace`, `brains`, `activeBrainId`, `files`, `activeFilePath`, `activeFileDirty`, `currentSymbols`, `editorView` (CodeMirror 6), `terminal` + `fitAddon` (xterm.js), `termSocket`, `streamingMsgEl`.
-  - **CodeMirror 6:** Initializes `basicSetup`, `history`, `defaultKeymap`, `oneDark`, language mode by extension (`rust`, `javascript`, `python`, `cpp`, `json`, `markdown`), update listener setting `activeFileDirty = true`, and touch accessory bar (`Tab`, `{}`, `()`, `[]`, `=>`, `;`, `/`, `Undo`, `Redo`).
-  - **WebSockets:** `connectAgentEvents()` opens `/ws/agent` and dispatches `turn_started`, `text_delta`, `tool_started`, `diff_proposed` (renders interactive diff card), `brain_swapped`, `turn_finished`, and `error`. `connectTerminal()` opens `/ws/terminal` and pipes `terminal.onData` <-> `ws.onmessage`.
+  - **State:** `activeTab` (`agent` | `code` | `files` | `git` | `terminal`), `workspace`, `brains`, `activeBrainId`, `files`, `activeFilePath`, `activeFileDirty`, `currentSymbols`, `editorView` (CodeMirror 6), `terminal` + `fitAddon` (xterm.js), `termConn`, `streamingMsgEl`.
+  - **Features:** Voice-to-Prompt (`SpeechRecognition`), quick slash chips (`/arch`, `/diff`, `/review`, `/fix`, `/test`), Custom Brain Builder inside Brain Swap modal, GitHub OAuth Device Flow inside Keys modal, Branch/Pull/Commit-Draft controls in Git tab, GGUF Installed/Download/Delete manager inside PRoot & GGUF modal, and live `FitAddon` PTY resize syncing.
 
 ---
 

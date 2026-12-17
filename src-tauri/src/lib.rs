@@ -1,16 +1,25 @@
 use incode_bridge::{AppEngine, WorkspaceInfo};
 use incode_core::{
-    AgentContextSnapshot, ApprovalPolicy, DiffReport, DirtyChange, FileEntry,
+    AgentContextSnapshot, ApprovalPolicy, ChatMessage, DiffReport, DirtyChange, FileEntry,
 };
-use incode_git::{GitBranchInfo, GitStatusEntry};
+use incode_git::{
+    DeviceFlowStart, GitBranchInfo, GitCommitSummary, GitStatusEntry, OAuthPollResult,
+};
 use incode_index::{AstSymbol, IndexStats, IndexedSymbol};
-use incode_providers::{BrainProfile, GgufModelSpec};
+use incode_providers::{BrainProfile, GgufModelSpec, InstalledGgufModel};
 use incode_runtime::ToolchainPack;
+use serde::Serialize;
 use std::path::PathBuf;
-use tauri::{Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 struct TauriAppState {
     engine: AppEngine,
+}
+
+#[derive(Clone, Serialize)]
+struct TerminalChunkEvent {
+    session_id: String,
+    data: String,
 }
 
 #[tauri::command]
@@ -80,6 +89,18 @@ async fn read_file(state: State<'_, TauriAppState>, path: String) -> Result<Stri
 }
 
 #[tauri::command]
+async fn file_symbols(
+    state: State<'_, TauriAppState>,
+    path: String,
+) -> Result<Vec<AstSymbol>, String> {
+    state
+        .engine
+        .file_symbols(&path)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn write_file(
     state: State<'_, TauriAppState>,
     path: String,
@@ -126,7 +147,7 @@ async fn search_symbols(
 ) -> Result<Vec<IndexedSymbol>, String> {
     state
         .engine
-        .search_symbols(&query, limit.unwrap_or(30))
+        .search_hybrid(&query, limit.unwrap_or(30))
         .await
         .map_err(|e| e.to_string())
 }
@@ -158,6 +179,35 @@ async fn git_branches(state: State<'_, TauriAppState>) -> Result<Vec<GitBranchIn
 }
 
 #[tauri::command]
+async fn git_checkout(
+    state: State<'_, TauriAppState>,
+    branch: String,
+    create: bool,
+) -> Result<WorkspaceInfo, String> {
+    state
+        .engine
+        .git_checkout(&branch, create)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn git_pull(state: State<'_, TauriAppState>) -> Result<String, String> {
+    state.engine.git_pull().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn git_recent_commits(
+    state: State<'_, TauriAppState>,
+) -> Result<Vec<GitCommitSummary>, String> {
+    state
+        .engine
+        .git_recent_commits()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn git_commit_and_push(
     state: State<'_, TauriAppState>,
     message: String,
@@ -167,6 +217,40 @@ async fn git_commit_and_push(
     state
         .engine
         .git_commit_and_optional_push(&message, target_branch.as_deref(), push)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn git_commit_draft(state: State<'_, TauriAppState>) -> Result<String, String> {
+    state
+        .engine
+        .generate_commit_message()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn oauth_device_start(
+    state: State<'_, TauriAppState>,
+    client_id: String,
+) -> Result<DeviceFlowStart, String> {
+    state
+        .engine
+        .oauth_device_start(&client_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn oauth_device_poll(
+    state: State<'_, TauriAppState>,
+    client_id: String,
+    device_code: String,
+) -> Result<OAuthPollResult, String> {
+    state
+        .engine
+        .oauth_device_poll(&client_id, &device_code)
         .await
         .map_err(|e| e.to_string())
 }
@@ -191,6 +275,15 @@ async fn select_brain(
 }
 
 #[tauri::command]
+async fn upsert_brain(
+    state: State<'_, TauriAppState>,
+    profile: BrainProfile,
+) -> Result<(), String> {
+    state.engine.upsert_brain(profile).await;
+    Ok(())
+}
+
+#[tauri::command]
 async fn set_secret(
     state: State<'_, TauriAppState>,
     key: String,
@@ -212,6 +305,11 @@ async fn run_agent_prompt(
         .run_agent_prompt(&prompt, active_file, cursor_line)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn chat_history(state: State<'_, TauriAppState>) -> Result<Vec<ChatMessage>, String> {
+    state.engine.chat_history().await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -253,8 +351,115 @@ async fn gguf_catalog(state: State<'_, TauriAppState>) -> Result<Vec<GgufModelSp
 }
 
 #[tauri::command]
+async fn gguf_installed(
+    state: State<'_, TauriAppState>,
+) -> Result<Vec<InstalledGgufModel>, String> {
+    state.engine.gguf_installed().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn gguf_download(
+    state: State<'_, TauriAppState>,
+    url: String,
+    filename: String,
+    expected_sha256: Option<String>,
+) -> Result<(InstalledGgufModel, String), String> {
+    state
+        .engine
+        .gguf_download(&url, &filename, expected_sha256.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn gguf_delete(state: State<'_, TauriAppState>, filename: String) -> Result<bool, String> {
+    state
+        .engine
+        .gguf_delete(&filename)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn toolchains(state: State<'_, TauriAppState>) -> Result<Vec<ToolchainPack>, String> {
     Ok(state.engine.toolchains())
+}
+
+#[tauri::command]
+async fn terminal_spawn(
+    app: AppHandle,
+    state: State<'_, TauriAppState>,
+) -> Result<String, String> {
+    let work_dir = {
+        let guard = state.engine.workspace.read().await;
+        guard
+            .as_ref()
+            .and_then(|w| w.local_path.clone())
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+    };
+
+    let (session_id, mut out_rx) = state
+        .engine
+        .terminal_mgr
+        .spawn_shell(&work_dir)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let sid = session_id.clone();
+    tauri::async_runtime::spawn(async move {
+        while let Ok(data) = out_rx.recv().await {
+            let _ = app.emit(
+                "terminal-output",
+                TerminalChunkEvent {
+                    session_id: sid.clone(),
+                    data,
+                },
+            );
+        }
+    });
+
+    Ok(session_id)
+}
+
+#[tauri::command]
+async fn terminal_send(
+    state: State<'_, TauriAppState>,
+    session_id: String,
+    data: String,
+) -> Result<(), String> {
+    state
+        .engine
+        .terminal_mgr
+        .send_input(&session_id, &data)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn terminal_resize(
+    state: State<'_, TauriAppState>,
+    session_id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    state
+        .engine
+        .terminal_mgr
+        .resize(&session_id, cols, rows)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn terminal_kill(
+    state: State<'_, TauriAppState>,
+    session_id: String,
+) -> Result<(), String> {
+    state
+        .engine
+        .terminal_mgr
+        .kill(&session_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -285,6 +490,7 @@ pub fn run() {
             upgrade_direct_to_local,
             list_files,
             read_file,
+            file_symbols,
             write_file,
             dirty_changes,
             dirty_diff,
@@ -294,16 +500,31 @@ pub fn run() {
             git_status,
             git_diff_text,
             git_branches,
+            git_checkout,
+            git_pull,
+            git_recent_commits,
             git_commit_and_push,
+            git_commit_draft,
+            oauth_device_start,
+            oauth_device_poll,
             list_brains,
             select_brain,
+            upsert_brain,
             set_secret,
             run_agent_prompt,
+            chat_history,
             apply_pending_patch,
             rollback_snapshot,
             set_approval_policy,
             gguf_catalog,
+            gguf_installed,
+            gguf_download,
+            gguf_delete,
             toolchains,
+            terminal_spawn,
+            terminal_send,
+            terminal_resize,
+            terminal_kill,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start Incode IDE Tauri shell");

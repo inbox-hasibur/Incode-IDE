@@ -113,6 +113,36 @@ pub struct PolicyReq {
     pub policy: ApprovalPolicy,
 }
 
+#[derive(Deserialize)]
+pub struct CheckoutReq {
+    pub branch: String,
+    #[serde(default)]
+    pub create: bool,
+}
+
+#[derive(Deserialize)]
+pub struct OAuthStartReq {
+    pub client_id: String,
+}
+
+#[derive(Deserialize)]
+pub struct OAuthPollReq {
+    pub client_id: String,
+    pub device_code: String,
+}
+
+#[derive(Deserialize)]
+pub struct GgufDownloadReq {
+    pub url: String,
+    pub filename: String,
+    pub expected_sha256: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct GgufDeleteReq {
+    pub filename: String,
+}
+
 /// Builds the Axum HTTP + WebSocket API router serving optional static UI assets.
 pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
     let api = Router::new()
@@ -128,18 +158,27 @@ pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
         .route("/api/files/diff", get(dirty_diff))
         .route("/api/index/rebuild", post(rebuild_index))
         .route("/api/index/symbols", get(search_symbols))
+        .route("/api/index/hybrid", get(search_hybrid))
         .route("/api/index/file-symbols", get(file_symbols))
         .route("/api/context", get(get_context))
         .route("/api/git/status", get(git_status))
         .route("/api/git/diff", get(git_diff))
         .route("/api/git/branches", get(git_branches))
+        .route("/api/git/checkout", post(git_checkout))
+        .route("/api/git/pull", post(git_pull))
         .route("/api/git/commits", get(git_commits))
         .route("/api/git/commit", post(git_commit))
+        .route("/api/git/commit-draft", get(git_commit_draft))
+        .route("/api/git/oauth/start", post(oauth_start))
+        .route("/api/git/oauth/poll", post(oauth_poll))
         .route("/api/brains", get(list_brains))
         .route("/api/brains/select", post(select_brain))
         .route("/api/brains/upsert", post(upsert_brain))
         .route("/api/secrets", post(set_secret))
         .route("/api/models/gguf", get(gguf_catalog))
+        .route("/api/models/gguf/installed", get(gguf_installed))
+        .route("/api/models/gguf/download", post(gguf_download))
+        .route("/api/models/gguf/delete", post(gguf_delete))
         .route("/api/runtime/toolchains", get(toolchains))
         .route("/api/agent/prompt", post(run_prompt))
         .route("/api/agent/history", get(chat_history))
@@ -239,6 +278,14 @@ async fn search_symbols(
     Ok(Json(json!({ "symbols": symbols })))
 }
 
+async fn search_hybrid(
+    State(eng): State<AppEngine>,
+    Query(q): Query<SearchQuery>,
+) -> ApiResult<serde_json::Value> {
+    let symbols = eng.search_hybrid(&q.q, q.limit.unwrap_or(30)).await?;
+    Ok(Json(json!({ "symbols": symbols })))
+}
+
 async fn file_symbols(
     State(eng): State<AppEngine>,
     Query(q): Query<PathQuery>,
@@ -282,6 +329,40 @@ async fn git_commit(
     Ok(Json(json!({ "message": msg })))
 }
 
+async fn git_checkout(
+    State(eng): State<AppEngine>,
+    Json(req): Json<CheckoutReq>,
+) -> ApiResult<serde_json::Value> {
+    let info = eng.git_checkout(&req.branch, req.create).await?;
+    Ok(Json(json!({ "workspace": info })))
+}
+
+async fn git_pull(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let message = eng.git_pull().await?;
+    Ok(Json(json!({ "message": message })))
+}
+
+async fn git_commit_draft(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let message = eng.generate_commit_message().await?;
+    Ok(Json(json!({ "message": message })))
+}
+
+async fn oauth_start(
+    State(eng): State<AppEngine>,
+    Json(req): Json<OAuthStartReq>,
+) -> ApiResult<serde_json::Value> {
+    let start = eng.oauth_device_start(&req.client_id).await?;
+    Ok(Json(json!(start)))
+}
+
+async fn oauth_poll(
+    State(eng): State<AppEngine>,
+    Json(req): Json<OAuthPollReq>,
+) -> ApiResult<serde_json::Value> {
+    let res = eng.oauth_device_poll(&req.client_id, &req.device_code).await?;
+    Ok(Json(json!(res)))
+}
+
 async fn list_brains(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
     let (active, profiles) = eng.list_brains().await;
     Ok(Json(json!({ "active_brain_id": active, "profiles": profiles })))
@@ -314,6 +395,29 @@ async fn set_secret(
 async fn gguf_catalog(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
     let models = eng.gguf_catalog().await;
     Ok(Json(json!({ "models": models })))
+}
+
+async fn gguf_installed(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let installed = eng.gguf_installed()?;
+    Ok(Json(json!({ "installed": installed })))
+}
+
+async fn gguf_download(
+    State(eng): State<AppEngine>,
+    Json(req): Json<GgufDownloadReq>,
+) -> ApiResult<serde_json::Value> {
+    let (model, sha256) = eng
+        .gguf_download(&req.url, &req.filename, req.expected_sha256.as_deref())
+        .await?;
+    Ok(Json(json!({ "installed": model, "sha256": sha256 })))
+}
+
+async fn gguf_delete(
+    State(eng): State<AppEngine>,
+    Json(req): Json<GgufDeleteReq>,
+) -> ApiResult<serde_json::Value> {
+    let deleted = eng.gguf_delete(&req.filename)?;
+    Ok(Json(json!({ "deleted": deleted })))
 }
 
 async fn toolchains(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
@@ -407,6 +511,14 @@ async fn handle_terminal_ws(socket: WebSocket, eng: AppEngine) {
     while let Some(Ok(msg)) = ws_rx.next().await {
         match msg {
             Message::Text(txt) => {
+                if let Ok(ctrl) = serde_json::from_str::<serde_json::Value>(&txt)
+                    && ctrl.get("type").and_then(|v| v.as_str()) == Some("resize")
+                {
+                    let cols = ctrl.get("cols").and_then(|v| v.as_u64()).unwrap_or(80) as u16;
+                    let rows = ctrl.get("rows").and_then(|v| v.as_u64()).unwrap_or(24) as u16;
+                    let _ = mgr.resize(&sid, cols, rows).await;
+                    continue;
+                }
                 let _ = mgr.send_input(&sid, &txt).await;
             }
             Message::Close(_) => break,

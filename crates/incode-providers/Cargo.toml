@@ -7,14 +7,17 @@ license.workspace = true
 [dependencies]
 async-trait.workspace = true
 futures.workspace = true
+hex.workspace = true
 incode-core = { path = "../incode-core" }
 regex.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
+tempfile = "3"

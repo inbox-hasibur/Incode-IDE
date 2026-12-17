@@ -20,7 +20,15 @@ All notable changes to **Incode IDE** are documented in this file.
   - `src-tauri/`: Configured Tauri 2.0 Mobile host shell forwarding commands to `AppEngine` and emitting `agent-event` updates.
   - `ui/`: Built Vite + TypeScript 5-tab mobile IDE (**Agent**, **Code**, **Files**, **Git**, **Term**) with CodeMirror 6, touch keyboard accessory bar, xterm.js WebSocket terminal, interactive Diff cards, AST symbol search/jump, Brain Swap modal, Keys modal, and Two-Mode GitHub workflow controls.
 - **Automated Test Suites**
-  - Added integration tests across `incode-core` (5 tests), `incode-index` (2 tests), `incode-git` (2 tests with Axum GitHub mock & local bare `libgit2` repo), `incode-providers` (3 tests with Gemini/OpenRouter SSE mocks & Python stdin/stdout CLI pipe), `incode-runtime` (2 tests), and `incode-bridge` (1 Axum API test).
+  - Added integration tests across `incode-core` (5 tests), `incode-index` (2 tests), `incode-git` (3 tests: Axum GitHub mock, bare `libgit2` clone/pull/push/materialize, OAuth Device Flow mock), `incode-providers` (4 tests: fallback parser, Gemini/OpenRouter SSE mocks, Python stdin/stdout CLI pipe, GGUF SHA-256 download/delete), `incode-runtime` (3 tests: shell execution, PRoot binds, `portable-pty` resize/echo), and `incode-bridge` (1 Axum + vault persistence test).
+- **Incremental Batch Enhancements**
+  - `crates/incode-index`: Added 128-dim local semantic code embeddings (`vector.rs`) and Reciprocal Rank Fusion `search_hybrid` combining AST symbols and vector similarity.
+  - `crates/incode-git`: Added `GitHubDeviceFlowClient` (OAuth Device Flow) and `LocalGitEngine::fetch` + `pull_fast_forward`.
+  - `crates/incode-providers`: Added `GgufModelManager` for `.gguf` download streaming, SHA-256 verification, listing, and deletion.
+  - `crates/incode-runtime`: Upgraded `TerminalSessionManager` to real OS PTY (`portable-pty` ConPTY/`openpty`) with terminal `resize` support and iOS compile guards.
+  - `crates/incode-bridge` & `src-tauri`: Added `ConfigVault` persistence (`config.json` + `vault.json`), branch checkout, pull, OAuth, GGUF management, hybrid search, and Tauri PTY command parity (41 Tauri commands).
+  - `ui/`: Wired `@tauri-apps/api` dual IPC/HTTP bridge in `ui/src/api.ts`, Voice-to-Prompt (`Mic`), Custom Brain builder, GitHub OAuth Device Flow modal, Git branch/pull/draft controls, and GGUF model manager modal.
+  - `.github/workflows/ci.yml`: Added GitHub Actions CI pipeline for UI build, Rust/C tests, Tauri check, and Android NDK `arm64-v8a` check.
 
 ### Fixed
 - Resolved a re-entrant `std::sync::Mutex` deadlock in `IndexStore::generate_architecture_summary` (`crates/incode-index/src/store.rs`) by dropping the connection guard before calling `search_symbols_sync`.

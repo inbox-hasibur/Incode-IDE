@@ -26,19 +26,8 @@ impl LocalGitEngine {
         shallow_depth: Option<i32>,
         token: Option<&str>,
     ) -> Result<()> {
-        let mut callbacks = RemoteCallbacks::new();
-        let token_owned = token.map(|s| s.to_string());
-        callbacks.credentials(move |_url, username_from_url, _allowed_types| {
-            if let Some(tok) = &token_owned {
-                let user = username_from_url.unwrap_or("x-access-token");
-                Cred::userpass_plaintext(user, tok)
-            } else {
-                Cred::default()
-            }
-        });
-
         let mut fetch_opts = FetchOptions::new();
-        fetch_opts.remote_callbacks(callbacks);
+        fetch_opts.remote_callbacks(build_remote_callbacks(token));
         if let Some(depth) = shallow_depth
             && depth > 0
         {
@@ -216,24 +205,62 @@ impl LocalGitEngine {
         let repo = Repository::open(repo_dir.as_ref()).map_err(map_git_err)?;
         let mut remote = repo.find_remote(remote_name).map_err(map_git_err)?;
 
-        let mut callbacks = RemoteCallbacks::new();
-        let token_owned = token.map(|s| s.to_string());
-        callbacks.credentials(move |_url, username_from_url, _allowed_types| {
-            if let Some(tok) = &token_owned {
-                let user = username_from_url.unwrap_or("x-access-token");
-                Cred::userpass_plaintext(user, tok)
-            } else {
-                Cred::default()
-            }
-        });
-
         let mut push_opts = PushOptions::new();
-        push_opts.remote_callbacks(callbacks);
+        push_opts.remote_callbacks(build_remote_callbacks(token));
         let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
         remote
             .push(&[&refspec], Some(&mut push_opts))
             .map_err(map_git_err)?;
         Ok(())
+    }
+
+    pub fn fetch(
+        repo_dir: impl AsRef<Path>,
+        remote_name: &str,
+        branch: &str,
+        token: Option<&str>,
+    ) -> Result<()> {
+        let repo = Repository::open(repo_dir.as_ref()).map_err(map_git_err)?;
+        let mut remote = repo.find_remote(remote_name).map_err(map_git_err)?;
+        let mut fetch_opts = FetchOptions::new();
+        fetch_opts.remote_callbacks(build_remote_callbacks(token));
+        remote
+            .fetch(&[branch], Some(&mut fetch_opts), None)
+            .map_err(map_git_err)?;
+        Ok(())
+    }
+
+    /// Fetches remote branch and performs fast-forward merge when safe.
+    pub fn pull_fast_forward(
+        repo_dir: impl AsRef<Path>,
+        remote_name: &str,
+        branch: &str,
+        token: Option<&str>,
+    ) -> Result<String> {
+        Self::fetch(&repo_dir, remote_name, branch, token)?;
+        let repo = Repository::open(repo_dir.as_ref()).map_err(map_git_err)?;
+        let fetch_head = repo.find_reference("FETCH_HEAD").map_err(map_git_err)?;
+        let fetch_commit = repo.reference_to_annotated_commit(&fetch_head).map_err(map_git_err)?;
+        let (analysis, _) = repo.merge_analysis(&[&fetch_commit]).map_err(map_git_err)?;
+
+        if analysis.is_up_to_date() {
+            return Ok("Already up to date.".into());
+        }
+        if analysis.is_fast_forward() {
+            let refname = format!("refs/heads/{branch}");
+            let mut reference = repo.find_reference(&refname).map_err(map_git_err)?;
+            reference
+                .set_target(fetch_commit.id(), "Fast-Forward pull")
+                .map_err(map_git_err)?;
+            repo.set_head(&refname).map_err(map_git_err)?;
+            repo.checkout_head(Some(git2::build::CheckoutBuilder::default().force()))
+                .map_err(map_git_err)?;
+            return Ok(format!("Fast-forwarded `{branch}` to {}", fetch_commit.id()));
+        }
+
+        Err(IncodeError::Git(
+            "branch diverged; fast-forward pull is not possible without manual merge".into(),
+        ))
     }
 
     pub fn recent_commits(
@@ -304,6 +331,20 @@ pub async fn materialize_direct_to_local(
         }
     }
     Ok(count)
+}
+
+fn build_remote_callbacks(token: Option<&str>) -> RemoteCallbacks<'static> {
+    let mut callbacks = RemoteCallbacks::new();
+    let token_owned = token.map(|s| s.to_string());
+    callbacks.credentials(move |_url, username_from_url, _allowed_types| {
+        if let Some(tok) = &token_owned {
+            let user = username_from_url.unwrap_or("x-access-token");
+            Cred::userpass_plaintext(user, tok)
+        } else {
+            Cred::default()
+        }
+    });
+    callbacks
 }
 
 fn map_git_err(err: git2::Error) -> IncodeError {

@@ -6,7 +6,10 @@ use axum::{
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use incode_core::VfsProvider;
-use incode_git::{DirectGitHubClient, LocalGitEngine, materialize_direct_to_local};
+use incode_git::{
+    DirectGitHubClient, GitHubDeviceFlowClient, LocalGitEngine, OAuthPollResult,
+    materialize_direct_to_local,
+};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use tokio::net::TcpListener;
@@ -202,4 +205,84 @@ async fn local_libgit2_clone_branch_commit_push_and_materialize() {
         std::fs::read_to_string(mat_dir.join("unsaved.txt")).unwrap(),
         "carry over to disk\n"
     );
+
+    // Push from materialized clone and fast-forward pull into phone_clone
+    std::fs::write(mat_dir.join("pulled.txt"), "from remote\n").unwrap();
+    LocalGitEngine::stage_and_commit(
+        &mat_dir,
+        &["pulled.txt".into()],
+        "add pulled file",
+        "Dev",
+        "dev@example.com",
+    )
+    .unwrap();
+    LocalGitEngine::push(&mat_dir, "origin", "feature/mobile", None).unwrap();
+    let pull_msg = LocalGitEngine::pull_fast_forward(&clone_dir, "origin", "feature/mobile", None).unwrap();
+    assert!(pull_msg.contains("Fast-forwarded"));
+    assert_eq!(
+        std::fs::read_to_string(clone_dir.join("pulled.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "from remote\n"
+    );
+}
+
+#[tokio::test]
+async fn github_oauth_device_flow_start_and_poll() {
+    let poll_calls = Arc::new(Mutex::new(0usize));
+    let calls_ref = poll_calls.clone();
+
+    let app = Router::new()
+        .route(
+            "/login/device/code",
+            post(|| async {
+                Json(json!({
+                    "device_code": "dev_code_123",
+                    "user_code": "ABCD-1234",
+                    "verification_uri": "https://github.com/login/device",
+                    "expires_in": 900,
+                    "interval": 5
+                }))
+            }),
+        )
+        .route(
+            "/login/oauth/access_token",
+            post(move || {
+                let calls = calls_ref.clone();
+                async move {
+                    let mut n = calls.lock().unwrap();
+                    *n += 1;
+                    if *n == 1 {
+                        Json(json!({ "error": "authorization_pending" }))
+                    } else {
+                        Json(json!({
+                            "access_token": "gho_mock_oauth_token_999",
+                            "token_type": "bearer",
+                            "scope": "repo"
+                        }))
+                    }
+                }
+            }),
+        );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let oauth = GitHubDeviceFlowClient::with_base_url(format!("http://{addr}")).unwrap();
+    let start = oauth.start_device_flow("client_id_abc", "repo").await.unwrap();
+    assert_eq!(start.user_code, "ABCD-1234");
+
+    assert!(matches!(
+        oauth.poll_access_token("client_id_abc", &start.device_code).await.unwrap(),
+        OAuthPollResult::Pending
+    ));
+    match oauth.poll_access_token("client_id_abc", &start.device_code).await.unwrap() {
+        OAuthPollResult::Authorized { access_token, .. } => {
+            assert_eq!(access_token, "gho_mock_oauth_token_999");
+        }
+        other => panic!("expected authorized token, got {other:?}"),
+    }
 }

@@ -1,14 +1,18 @@
+use crate::vault::ConfigVault;
 use incode_core::{
     AgentContextSnapshot, AgentContextStore, AgentEvent, AgentSession, ApprovalPolicy,
     ChatMessage, DiffReport, DirtyChange, FileEntry, IncodeError, LocalVfs, RamVfs, Result,
     VfsProvider, compute_diff,
 };
 use incode_git::{
-    DirectGitHubClient, GitBranchInfo, GitCommitSummary, GitHubRepoRef, GitStatusEntry,
-    LocalGitEngine, RepoMode, materialize_direct_to_local,
+    DeviceFlowStart, DirectGitHubClient, GitBranchInfo, GitCommitSummary, GitHubDeviceFlowClient,
+    GitHubRepoRef, GitStatusEntry, LocalGitEngine, OAuthPollResult, RepoMode,
+    materialize_direct_to_local,
 };
 use incode_index::{AstSymbol, IndexStats, IndexStore, IndexedSymbol};
-use incode_providers::{BrainProfile, GgufModelSpec, ProviderRegistry};
+use incode_providers::{
+    BrainProfile, GgufModelManager, GgufModelSpec, InstalledGgufModel, ProviderRegistry,
+};
 use incode_runtime::{
     LocalShellExecutor, PRootConfig, ToolchainPack, TerminalSessionManager, available_toolchains,
 };
@@ -44,6 +48,7 @@ pub struct ActiveWorkspace {
 #[derive(Clone)]
 pub struct AppEngine {
     pub data_dir: PathBuf,
+    pub vault: ConfigVault,
     pub workspace: Arc<RwLock<Option<ActiveWorkspace>>>,
     pub providers: Arc<RwLock<ProviderRegistry>>,
     pub github_token: Arc<RwLock<Option<String>>>,
@@ -55,9 +60,23 @@ impl AppEngine {
     pub fn new(data_dir: impl Into<PathBuf>) -> Self {
         let dir = data_dir.into();
         let _ = std::fs::create_dir_all(&dir);
+        let vault = ConfigVault::new(&dir);
+        let cfg = vault.load_config();
+        let saved_secrets = vault.load_secrets();
         let (event_tx, _) = broadcast::channel(256);
 
         let mut providers = ProviderRegistry::with_defaults();
+        for profile in cfg.custom_profiles {
+            providers.upsert_profile(profile);
+        }
+        if let Some(brain_id) = cfg.active_brain_id {
+            let _ = providers.select_brain(&brain_id);
+        }
+        for (k, v) in &saved_secrets.entries {
+            if k != "github_token" {
+                providers.set_secret(k, v);
+            }
+        }
         if let Ok(tok) = std::env::var("GEMINI_API_KEY") {
             providers.set_secret("gemini_api_key", tok);
         }
@@ -66,10 +85,12 @@ impl AppEngine {
         }
         let github_token = std::env::var("GITHUB_TOKEN")
             .ok()
-            .filter(|s| !s.trim().is_empty());
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| saved_secrets.entries.get("github_token").cloned());
 
         Self {
             data_dir: dir,
+            vault,
             workspace: Arc::new(RwLock::new(None)),
             providers: Arc::new(RwLock::new(providers)),
             github_token: Arc::new(RwLock::new(github_token)),
@@ -405,6 +426,14 @@ impl AppEngine {
         ws.index.search_symbols_sync(query, limit)
     }
 
+    pub async fn search_hybrid(&self, query: &str, limit: usize) -> Result<Vec<IndexedSymbol>> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        ws.index.search_hybrid(query, limit)
+    }
+
     pub async fn file_symbols(&self, path: &str) -> Result<Vec<AstSymbol>> {
         let guard = self.workspace.read().await;
         let ws = guard
@@ -612,6 +641,10 @@ impl AppEngine {
             (profile, model)
         };
 
+        let mut cfg = self.vault.load_config();
+        cfg.active_brain_id = Some(profile.id.clone());
+        self.vault.save_config(&cfg);
+
         if let (Some(ws), Ok(model_arc)) = (self.workspace.read().await.as_ref(), model) {
             let (tx, mut rx) = mpsc::channel(4);
             let _ = ws
@@ -626,10 +659,15 @@ impl AppEngine {
     }
 
     pub async fn upsert_brain(&self, profile: BrainProfile) {
-        self.providers.write().await.upsert_profile(profile);
+        self.providers.write().await.upsert_profile(profile.clone());
+        let mut cfg = self.vault.load_config();
+        cfg.custom_profiles.retain(|p| p.id != profile.id);
+        cfg.custom_profiles.push(profile);
+        self.vault.save_config(&cfg);
     }
 
     pub async fn set_secret(&self, key: &str, value: &str) {
+        self.vault.save_secret(key, value);
         if key == "github_token" {
             let trimmed = value.trim().to_string();
             *self.github_token.write().await = if trimmed.is_empty() {
@@ -640,6 +678,120 @@ impl AppEngine {
         } else {
             self.providers.write().await.set_secret(key, value);
         }
+    }
+
+    pub async fn git_checkout(&self, branch: &str, create: bool) -> Result<WorkspaceInfo> {
+        let (mode, repo_ref, local_path) = {
+            let guard = self.workspace.read().await;
+            let ws = guard
+                .as_ref()
+                .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+            (ws.mode, ws.repo_ref.clone(), ws.local_path.clone())
+        };
+
+        match mode {
+            RepoMode::DirectGitHub => {
+                let rr = repo_ref.ok_or_else(|| IncodeError::Git("missing GitHub ref".into()))?;
+                self.open_github_direct(&rr.owner, &rr.repo, Some(branch)).await
+            }
+            RepoMode::LocalStorage => {
+                let dir = local_path.ok_or_else(|| IncodeError::Git("missing local path".into()))?;
+                LocalGitEngine::checkout_branch(&dir, branch, create)?;
+                self.open_local_workspace(dir, repo_ref).await
+            }
+        }
+    }
+
+    pub async fn git_pull(&self) -> Result<String> {
+        let (mode, repo_ref, local_path) = {
+            let guard = self.workspace.read().await;
+            let ws = guard
+                .as_ref()
+                .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+            (ws.mode, ws.repo_ref.clone(), ws.local_path.clone())
+        };
+
+        match mode {
+            RepoMode::DirectGitHub => {
+                let rr = repo_ref.ok_or_else(|| IncodeError::Git("missing GitHub ref".into()))?;
+                let _ = self
+                    .open_github_direct(&rr.owner, &rr.repo, Some(&rr.branch))
+                    .await?;
+                Ok(format!("Refreshed Direct GitHub tree for {}/{}@{}", rr.owner, rr.repo, rr.branch))
+            }
+            RepoMode::LocalStorage => {
+                let dir = local_path.ok_or_else(|| IncodeError::Git("missing local path".into()))?;
+                let branch = LocalGitEngine::branches(&dir)?
+                    .into_iter()
+                    .find(|b| b.is_current)
+                    .map(|b| b.name)
+                    .unwrap_or_else(|| "main".into());
+                let tok = self.github_token.read().await.clone();
+                tokio::task::spawn_blocking(move || {
+                    LocalGitEngine::pull_fast_forward(&dir, "origin", &branch, tok.as_deref())
+                })
+                .await
+                .map_err(|e| IncodeError::Git(e.to_string()))?
+            }
+        }
+    }
+
+    pub async fn generate_commit_message(&self) -> Result<String> {
+        let status = self.git_status().await?;
+        if status.is_empty() {
+            return Ok("No pending changes".into());
+        }
+        let first_file = status[0]
+            .path
+            .rsplit('/')
+            .next()
+            .unwrap_or(&status[0].path);
+        let summary = if status.len() == 1 {
+            format!("Update {first_file}")
+        } else {
+            format!("Update {first_file} and {} files", status.len() - 1)
+        };
+        Ok(summary)
+    }
+
+    pub async fn oauth_device_start(&self, client_id: &str) -> Result<DeviceFlowStart> {
+        let client = GitHubDeviceFlowClient::new()?;
+        let start = client.start_device_flow(client_id, "repo").await?;
+        let mut cfg = self.vault.load_config();
+        cfg.github_oauth_client_id = Some(client_id.trim().to_string());
+        self.vault.save_config(&cfg);
+        Ok(start)
+    }
+
+    pub async fn oauth_device_poll(
+        &self,
+        client_id: &str,
+        device_code: &str,
+    ) -> Result<OAuthPollResult> {
+        let client = GitHubDeviceFlowClient::new()?;
+        let res = client.poll_access_token(client_id, device_code).await?;
+        if let OAuthPollResult::Authorized { access_token, .. } = &res {
+            self.set_secret("github_token", access_token).await;
+        }
+        Ok(res)
+    }
+
+    pub fn gguf_installed(&self) -> Result<Vec<InstalledGgufModel>> {
+        GgufModelManager::new(self.data_dir.join("models"))?.list_installed()
+    }
+
+    pub async fn gguf_download(
+        &self,
+        url: &str,
+        filename: &str,
+        expected_sha256: Option<&str>,
+    ) -> Result<(InstalledGgufModel, String)> {
+        let mgr = GgufModelManager::new(self.data_dir.join("models"))?;
+        mgr.download_and_verify(url, filename, expected_sha256).await
+    }
+
+    pub fn gguf_delete(&self, filename: &str) -> Result<bool> {
+        GgufModelManager::new(self.data_dir.join("models"))?.delete_model(filename)
     }
 
     pub async fn run_agent_prompt(

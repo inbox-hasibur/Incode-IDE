@@ -6,6 +6,9 @@ pub mod registry;
 
 pub use cli_agent::CliSubprocessProvider;
 pub use gemini::GeminiProvider;
-pub use llama_local::{FallbackToolParser, GgufModelSpec, LocalLlamaProvider, curated_gguf_models};
+pub use llama_local::{
+    FallbackToolParser, GgufModelManager, GgufModelSpec, InstalledGgufModel, LocalLlamaProvider,
+    curated_gguf_models,
+};
 pub use openai_compat::OpenAiCompatProvider;
 pub use registry::{BrainProfile, ProviderKind, ProviderRegistry};

@@ -1,12 +1,17 @@
 use crate::openai_compat::OpenAiCompatProvider;
 use async_trait::async_trait;
+use futures::StreamExt;
 use incode_core::{
     AgentModel, CompletionRequest, IncodeError, ModelStreamEvent, Result, ToolCall, ToolDefinition,
 };
 use regex::Regex;
+use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -205,4 +210,152 @@ impl AgentModel for LocalLlamaProvider {
             ),
         })
     }
+}
+
+/// Metadata for a GGUF file currently installed on local device storage.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstalledGgufModel {
+    pub filename: String,
+    pub path: String,
+    pub size_bytes: u64,
+}
+
+/// Manages local GGUF model downloads, SHA-256 verification, and storage cleanup.
+#[derive(Clone)]
+pub struct GgufModelManager {
+    models_dir: PathBuf,
+    http: Client,
+}
+
+impl GgufModelManager {
+    pub fn new(models_dir: impl AsRef<Path>) -> Result<Self> {
+        let dir = models_dir.as_ref().to_path_buf();
+        std::fs::create_dir_all(&dir)?;
+        let http = Client::builder().build().map_err(|e| IncodeError::Provider {
+            provider: "gguf-manager".into(),
+            message: e.to_string(),
+        })?;
+        Ok(Self {
+            models_dir: dir,
+            http,
+        })
+    }
+
+    pub fn list_installed(&self) -> Result<Vec<InstalledGgufModel>> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(&self.models_dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("gguf")
+                && let Ok(meta) = entry.metadata()
+            {
+                let filename = entry.file_name().to_string_lossy().into_owned();
+                out.push(InstalledGgufModel {
+                    filename,
+                    path: path.display().to_string(),
+                    size_bytes: meta.len(),
+                });
+            }
+        }
+        out.sort_by(|a, b| a.filename.cmp(&b.filename));
+        Ok(out)
+    }
+
+    /// Streams a GGUF file to disk, verifies optional SHA-256, and returns the installed record.
+    pub async fn download_and_verify(
+        &self,
+        url: &str,
+        filename: &str,
+        expected_sha256: Option<&str>,
+    ) -> Result<(InstalledGgufModel, String)> {
+        let safe_name = sanitize_gguf_filename(filename)?;
+        let final_path = self.models_dir.join(&safe_name);
+        let part_path = self.models_dir.join(format!("{safe_name}.part"));
+
+        let resp = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| IncodeError::Provider {
+                provider: "gguf-manager".into(),
+                message: e.to_string(),
+            })?;
+        if !resp.status().is_success() {
+            return Err(IncodeError::Provider {
+                provider: "gguf-manager".into(),
+                message: format!("download failed with HTTP {}", resp.status()),
+            });
+        }
+
+        let mut file = tokio::fs::File::create(&part_path).await?;
+        let mut hasher = Sha256::new();
+        let mut stream = resp.bytes_stream();
+        let mut total_bytes = 0_u64;
+
+        while let Some(chunk_res) = stream.next().await {
+            let chunk = chunk_res.map_err(|e| IncodeError::Provider {
+                provider: "gguf-manager".into(),
+                message: e.to_string(),
+            })?;
+            hasher.update(&chunk);
+            file.write_all(&chunk).await?;
+            total_bytes += chunk.len() as u64;
+        }
+        file.flush().await?;
+        drop(file);
+
+        let actual_sha = hex::encode(hasher.finalize());
+        if let Some(expected) = expected_sha256
+            && !expected.eq_ignore_ascii_case(&actual_sha)
+        {
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err(IncodeError::Provider {
+                provider: "gguf-manager".into(),
+                message: format!(
+                    "SHA-256 mismatch for {safe_name}: expected {expected}, got {actual_sha}"
+                ),
+            });
+        }
+
+        if final_path.exists() {
+            tokio::fs::remove_file(&final_path).await?;
+        }
+        tokio::fs::rename(&part_path, &final_path).await?;
+
+        Ok((
+            InstalledGgufModel {
+                filename: safe_name,
+                path: final_path.display().to_string(),
+                size_bytes: total_bytes,
+            },
+            actual_sha,
+        ))
+    }
+
+    pub fn delete_model(&self, filename: &str) -> Result<bool> {
+        let safe_name = sanitize_gguf_filename(filename)?;
+        let target = self.models_dir.join(safe_name);
+        if target.exists() {
+            std::fs::remove_file(target)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+}
+
+fn sanitize_gguf_filename(name: &str) -> Result<String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+        || !trimmed.ends_with(".gguf")
+    {
+        return Err(IncodeError::InvalidPath(format!(
+            "invalid GGUF model filename `{name}`"
+        )));
+    }
+    Ok(trimmed.to_string())
 }
