@@ -230,3 +230,46 @@ async fn propose_diffs_can_be_listed_and_rejected() {
     // File remained untouched
     assert!(vfs.read_file("src/main.rs").await.unwrap().contains("old"));
 }
+
+struct SlowBrain;
+
+#[async_trait]
+impl AgentModel for SlowBrain {
+    fn label(&self) -> String {
+        "slow-mock".into()
+    }
+    fn context_window_tokens(&self) -> usize {
+        16_000
+    }
+    async fn stream_completion(
+        &self,
+        _request: CompletionRequest,
+        tx: mpsc::Sender<ModelStreamEvent>,
+    ) -> Result<()> {
+        let _ = tx
+            .send(ModelStreamEvent::TextDelta {
+                text: "partial ".into(),
+            })
+            .await;
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn agent_turn_can_be_cancelled_cooperatively() {
+    let vfs = Arc::new(RamVfs::new(None));
+    let session = Arc::new(AgentSession::new("demo", vfs, AgentContextStore::memory_only()));
+    let s_cancel = session.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        s_cancel.cancel_turn();
+    });
+
+    let (tx, _rx) = mpsc::channel(16);
+    let reply = session
+        .run_user_prompt(&SlowBrain, "Do slow task", None, None, 2, tx)
+        .await
+        .unwrap();
+    assert!(reply.contains("[Stopped by user]"));
+}

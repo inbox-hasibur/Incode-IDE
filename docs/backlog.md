@@ -71,7 +71,7 @@
 - [x] **INC-204** (`P0`, `incode-providers`) **Unified `ModelProvider` Trait & Tool Schema Normalizer**
   - Define normalized streaming responses (text delta, reasoning delta, tool call, token usage) and canonical tool definitions (`read_file`, `write_file`, `apply_diff`, `list_dir`, `search_text`, `search_ast`, `git_diff`).
 - [x] **INC-205** (`P0`, `incode-providers`) **Google Gemini API Free Tier Provider (Default)**
-  - Implement Google AI Studio REST/SSE client with native function calling and token usage streaming. *(Rate-limit backoff & onboarding wizard polish can be refined incrementally.)*
+  - Implement Google AI Studio REST/SSE client with native function calling, token usage streaming, `Retry-After` / exponential backoff on HTTP 429/503, and a guided Keys setup panel in UI.
 - [x] **INC-206** (`P0`, `incode-providers`) **OpenRouter & OpenAI-Compatible Provider**
   - Implement OpenRouter streaming + tool-calling client (supporting Claude, GPT, DeepSeek, Qwen) and custom Base URL support (Ollama / LM Studio / Groq).
 - [x] **INC-207** (`P0`, `incode-core`) **Context Capsule Packer & Seamless Brain Swap**
@@ -146,6 +146,6 @@
 - [x] **INC-602** (`P2`, `ui`) **Voice-to-Prompt & Mobile Quick Actions**
   - Added Web Speech `SpeechRecognition` Voice-to-Prompt (`Mic`), quick slash chips (`/arch`, `/diff`, `/review`, `/fix`, `/test`), and commit message draft generator (`Draft`).
 - [x] **INC-603** (`P1`, `incode-core` / `ci`) **Automated Test Suite & Mocked Integration Harness**
-  - Automated integration suites (21 tests) covering VFS, SecretRedactor, Brain Swap & `chat_history.json` persistence, `ProposeDiffs` patch rejection, Tree-sitter + SQLite + hybrid vector indexing, Direct GitHub API & OAuth Device Flow mocks, `libgit2` pull/push, Gemini/OpenRouter SSE mocks, CLI subprocess piping, GGUF SHA-256 manager, `portable-pty` shell execution, `PRootBootstrapManager`, `RemoteSshExecutor`, and Axum bridge endpoints.
+  - Automated integration suites (23 tests) covering VFS, SecretRedactor, Brain Swap & `chat_history.json` persistence, cooperative turn cancellation, `ProposeDiffs` patch rejection, Tree-sitter + SQLite + hybrid vector indexing, Direct GitHub API & OAuth Device Flow mocks, `libgit2` pull/push, Gemini 429 retry + OpenRouter SSE mocks, CLI subprocess piping, GGUF SHA-256 manager, `portable-pty` shell execution, `PRootBootstrapManager`, `RemoteSshExecutor`, recent workspaces, full-text search, secret status, and Axum bridge endpoints.
 - [x] **INC-604** (`P2`, `ci`) **CI/CD Build & Release Pipeline**
   - Added `.github/workflows/ci.yml` running UI TypeScript/Vite build, Rust+C integration tests, Tauri check, and Android NDK `arm64-v8a` cross-compile checks.

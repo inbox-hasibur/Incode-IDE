@@ -1,3 +1,4 @@
+use crate::http_retry::send_with_backoff;
 use async_trait::async_trait;
 use futures::StreamExt;
 use incode_core::{
@@ -100,25 +101,7 @@ impl AgentModel for GeminiProvider {
             }]);
         }
 
-        let resp = self
-            .http
-            .post(url)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| IncodeError::Provider {
-                provider: self.label(),
-                message: e.to_string(),
-            })?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let err_body = resp.text().await.unwrap_or_default();
-            return Err(IncodeError::Provider {
-                provider: self.label(),
-                message: format!("HTTP {status}: {err_body}"),
-            });
-        }
+        let resp = send_with_backoff(&self.label(), || self.http.post(&url).json(&body)).await?;
 
         let mut stream = resp.bytes_stream();
         let mut buf = String::new();

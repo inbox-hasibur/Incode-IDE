@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <mask id="incode-orbit-cut">
+      <rect width="128" height="128" fill="white"/>
+      <circle cx="47.03" cy="47.03" r="10" fill="black"/>
+    </mask>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#09090B" stroke="#27272A" stroke-width="2"/>
+  <circle cx="64" cy="64" r="24" stroke="#FFFFFF" stroke-width="11" mask="url(#incode-orbit-cut)"/>
+  <circle cx="47.03" cy="47.03" r="4.95" fill="#FFFFFF"/>
+</svg>

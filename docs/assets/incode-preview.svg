@@ -2,7 +2,7 @@
   <defs>
     <mask id="prev-mark-cut">
       <rect width="128" height="128" fill="white"/>
-      <circle cx="39.25" cy="39.25" r="14.5" fill="black"/>
+      <circle cx="47.03" cy="47.03" r="10" fill="black"/>
     </mask>
   </defs>
 
@@ -12,12 +12,12 @@
   <!-- Left Phone Frame: Monochrome Antigravity Mobile IDE UI -->
   <rect x="44" y="38" width="276" height="404" rx="26" fill="#141416" stroke="#3F3F46" stroke-width="2.5"/>
   <rect x="56" y="54" width="252" height="36" rx="10" fill="#1B1B1E" stroke="#2C2C32"/>
-  <g transform="translate(64 65) scale(0.115)">
+  <g transform="translate(63 63) scale(0.14)">
     <rect x="4" y="4" width="120" height="120" rx="28" fill="#09090B" stroke="#3F3F46" stroke-width="6"/>
-    <circle cx="64" cy="64" r="35" stroke="#FFFFFF" stroke-width="16" mask="url(#prev-mark-cut)"/>
-    <circle cx="39.25" cy="39.25" r="7.2" fill="#FFFFFF"/>
+    <circle cx="64" cy="64" r="24" stroke="#FFFFFF" stroke-width="11" mask="url(#prev-mark-cut)"/>
+    <circle cx="47.03" cy="47.03" r="4.95" fill="#FFFFFF"/>
   </g>
-  <text x="84" y="76" fill="#F4F4F5" font-family="Segoe UI, Inter, sans-serif" font-size="11.5" font-weight="600">Incode IDE</text>
+  <text x="86" y="76" fill="#F4F4F5" font-family="Segoe UI, Inter, sans-serif" font-size="11.5" font-weight="600">Incode IDE</text>
   <rect x="162" y="61" width="66" height="22" rx="11" fill="#242428" stroke="#3F3F46"/>
   <text x="172" y="75" fill="#E4E4E7" font-family="Segoe UI, Inter, sans-serif" font-size="10" font-weight="500">GH Direct</text>
   <rect x="234" y="61" width="66" height="22" rx="11" fill="#242428" stroke="#3F3F46"/>

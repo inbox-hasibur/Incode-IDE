@@ -1,5 +1,6 @@
 pub mod cli_agent;
 pub mod gemini;
+mod http_retry;
 pub mod llama_local;
 pub mod openai_compat;
 pub mod registry;

@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::{RwLock, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::sync::{Notify, RwLock, mpsc};
 use uuid::Uuid;
 
 /// Role of a message in the normalized conversation history.
@@ -340,6 +341,8 @@ pub struct AgentSession {
     pub terminal_runner: Arc<RwLock<Option<Arc<dyn TerminalRunner>>>>,
     pub approval_policy: Arc<RwLock<ApprovalPolicy>>,
     pub active_provider_label: Arc<RwLock<String>>,
+    cancel_flag: Arc<AtomicBool>,
+    cancel_notify: Arc<Notify>,
 }
 
 impl AgentSession {
@@ -364,6 +367,23 @@ impl AgentSession {
             terminal_runner: Arc::new(RwLock::new(None)),
             approval_policy: Arc::new(RwLock::new(ApprovalPolicy::AutoApplyEdits)),
             active_provider_label: Arc::new(RwLock::new("unselected".into())),
+            cancel_flag: Arc::new(AtomicBool::new(false)),
+            cancel_notify: Arc::new(Notify::new()),
+        }
+    }
+
+    /// Requests cooperative cancellation of the currently running agent turn.
+    pub fn cancel_turn(&self) {
+        self.cancel_flag.store(true, Ordering::SeqCst);
+        self.cancel_notify.notify_waiters();
+    }
+
+    async fn wait_for_cancel(&self) {
+        loop {
+            if self.cancel_flag.load(Ordering::SeqCst) {
+                return;
+            }
+            self.cancel_notify.notified().await;
         }
     }
 
@@ -464,6 +484,7 @@ impl AgentSession {
         max_steps: usize,
         event_tx: mpsc::Sender<AgentEvent>,
     ) -> Result<String> {
+        self.cancel_flag.store(false, Ordering::SeqCst);
         let turn_id = Uuid::new_v4().to_string();
         let label = model.label();
         {
@@ -506,7 +527,10 @@ impl AgentSession {
         let mut final_text = String::new();
         let mut steps_used = 0usize;
 
-        for step in 0..max_steps.max(1) {
+        'react: for step in 0..max_steps.max(1) {
+            if self.cancel_flag.load(Ordering::SeqCst) {
+                break;
+            }
             steps_used = step + 1;
             let messages = {
                 let hist = self.history.read().await;
@@ -545,15 +569,33 @@ impl AgentSession {
                 }
             };
 
-            let (res, _) = tokio::join!(stream_fut, collect_fut);
-            if let Err(err) = res {
-                let msg = err.to_string();
-                let _ = event_tx
-                    .send(AgentEvent::Error {
-                        message: msg.clone(),
-                    })
-                    .await;
-                return Err(err);
+            let stream_cancelled = tokio::select! {
+                _ = self.wait_for_cancel() => true,
+                (res, _) = async { tokio::join!(stream_fut, collect_fut) } => {
+                    if let Err(err) = res {
+                        let msg = err.to_string();
+                        let _ = event_tx
+                            .send(AgentEvent::Error {
+                                message: msg.clone(),
+                            })
+                            .await;
+                        return Err(err);
+                    }
+                    false
+                }
+            };
+
+            if stream_cancelled {
+                if !step_text.trim().is_empty() {
+                    let mut hist = self.history.write().await;
+                    hist.push(ChatMessage::assistant(
+                        step_text.clone(),
+                        Vec::new(),
+                        Some(label.clone()),
+                    ));
+                    final_text = step_text;
+                }
+                break 'react;
             }
 
             {
@@ -571,6 +613,9 @@ impl AgentSession {
             }
 
             for tc in step_tools {
+                if self.cancel_flag.load(Ordering::SeqCst) {
+                    break 'react;
+                }
                 let _ = event_tx
                     .send(AgentEvent::ToolStarted {
                         call_id: tc.id.clone(),
@@ -600,6 +645,14 @@ impl AgentSession {
             }
 
             final_text = step_text;
+        }
+
+        if self.cancel_flag.load(Ordering::SeqCst) {
+            if final_text.is_empty() {
+                final_text = "[Stopped by user]".into();
+            } else {
+                final_text.push_str("\n[Stopped by user]");
+            }
         }
 
         {

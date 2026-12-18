@@ -173,3 +173,67 @@ async fn gguf_manager_downloads_verifies_sha256_and_deletes() {
     assert!(mgr.delete_model("qwen.gguf").unwrap());
     assert!(mgr.list_installed().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn gemini_retries_after_429_rate_limit() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_route = hits.clone();
+    let app = Router::new().route(
+        "/v1beta/models/{model_action}",
+        post(move || {
+            let h = hits_route.clone();
+            async move {
+                let n = h.fetch_add(1, Ordering::SeqCst);
+                if n == 0 {
+                    Response::builder()
+                        .status(429)
+                        .header("retry-after", "0")
+                        .body(Body::from("rate limited"))
+                        .unwrap()
+                } else {
+                    Response::builder()
+                        .header("content-type", "text/event-stream")
+                        .body(Body::from(
+                            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Recovered!\"}]}}]}\n\n",
+                        ))
+                        .unwrap()
+                }
+            }
+        }),
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let gemini = GeminiProvider::with_base_url(
+        format!("http://{addr}"),
+        "fake-key",
+        "gemini-2.5-flash",
+    )
+    .unwrap();
+    let req = CompletionRequest {
+        system_prompt: "sys".into(),
+        messages: vec![ChatMessage::user("hi")],
+        tools: Vec::new(),
+        max_tokens: None,
+        temperature: None,
+    };
+    let (tx, mut rx) = mpsc::channel(8);
+    gemini.stream_completion(req, tx).await.unwrap();
+    let mut text = String::new();
+    while let Some(ev) = rx.recv().await {
+        if let ModelStreamEvent::TextDelta { text: t } = ev {
+            text.push_str(&t);
+        }
+    }
+    assert_eq!(text, "Recovered!");
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+}

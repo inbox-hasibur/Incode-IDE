@@ -1,3 +1,4 @@
+use crate::http_retry::send_with_backoff;
 use async_trait::async_trait;
 use futures::StreamExt;
 use incode_core::{
@@ -99,32 +100,19 @@ impl AgentModel for OpenAiCompatProvider {
             body["tools"] = json!(encode_openai_tools(&request.tools));
         }
 
-        let mut req_builder = self.http.post(url).json(&body);
-        if let Some(key) = &self.api_key {
-            req_builder = req_builder.bearer_auth(key);
-        }
-        if self.provider_tag == "openrouter" {
-            req_builder = req_builder
-                .header("HTTP-Referer", "https://github.com/inbox-hasibur/Incode-IDE")
-                .header("X-Title", "Incode IDE");
-        }
-
-        let resp = req_builder
-            .send()
-            .await
-            .map_err(|e| IncodeError::Provider {
-                provider: self.label(),
-                message: e.to_string(),
-            })?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let text = resp.text().await.unwrap_or_default();
-            return Err(IncodeError::Provider {
-                provider: self.label(),
-                message: format!("HTTP {status}: {text}"),
-            });
-        }
+        let resp = send_with_backoff(&self.label(), || {
+            let mut req_builder = self.http.post(&url).json(&body);
+            if let Some(key) = &self.api_key {
+                req_builder = req_builder.bearer_auth(key);
+            }
+            if self.provider_tag == "openrouter" {
+                req_builder = req_builder
+                    .header("HTTP-Referer", "https://github.com/inbox-hasibur/Incode-IDE")
+                    .header("X-Title", "Incode IDE");
+            }
+            req_builder
+        })
+        .await?;
 
         let mut stream = resp.bytes_stream();
         let mut buf = String::new();

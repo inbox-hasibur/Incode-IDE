@@ -74,12 +74,12 @@ class IncodeApp {
               <defs>
                 <mask id="top-mark-cut">
                   <rect width="128" height="128" fill="white"/>
-                  <circle cx="39.25" cy="39.25" r="14.5" fill="black"/>
+                  <circle cx="47.03" cy="47.03" r="10" fill="black"/>
                 </mask>
               </defs>
               <rect x="4" y="4" width="120" height="120" rx="28" fill="#09090B" stroke="#2C2C32" stroke-width="3"/>
-              <circle cx="64" cy="64" r="35" stroke="#FFFFFF" stroke-width="16" mask="url(#top-mark-cut)"/>
-              <circle cx="39.25" cy="39.25" r="7.2" fill="#FFFFFF"/>
+              <circle cx="64" cy="64" r="24" stroke="#FFFFFF" stroke-width="11" mask="url(#top-mark-cut)"/>
+              <circle cx="47.03" cy="47.03" r="4.95" fill="#FFFFFF"/>
             </svg>
             <span id="ws-title">Incode IDE</span>
           </div>
@@ -118,6 +118,7 @@ class IncodeApp {
               <div class="row">
                 <textarea id="prompt-input" rows="2" placeholder="Ask any AI brain (context persists across swaps)..."></textarea>
                 <button id="voice-btn" class="btn" style="height: 54px; padding: 8px 10px;" title="Voice to Prompt">Mic</button>
+                <button id="stop-prompt" class="btn" style="height: 54px; display:none;">Stop</button>
                 <button id="send-prompt" class="btn primary" style="height: 54px;">Send</button>
               </div>
             </div>
@@ -190,6 +191,11 @@ class IncodeApp {
                 </div>
               </div>
 
+              <div class="card" id="recent-repos-card" style="display:none;">
+                <h3>Recent Repositories</h3>
+                <div id="recent-repos-list" class="col"></div>
+              </div>
+
               <div class="card">
                 <h3>Branch, Sync & Commit</h3>
                 <div class="row" style="margin-bottom:8px;">
@@ -254,6 +260,15 @@ class IncodeApp {
     document.getElementById("modal-close")!.onclick = () => this.closeModal();
 
     document.getElementById("send-prompt")!.onclick = () => this.submitPrompt();
+    document.getElementById("stop-prompt")!.onclick = async () => {
+      await api.cancelAgent();
+    };
+    document.getElementById("prompt-input")!.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        void this.submitPrompt();
+      }
+    });
     document.getElementById("voice-btn")!.onclick = () => this.startVoicePrompt();
     document.querySelectorAll<HTMLButtonElement>("[data-chip]").forEach((chip) => {
       chip.onclick = () => {
@@ -475,7 +490,16 @@ class IncodeApp {
       extensions: [
         basicSetup,
         history(),
-        keymap.of(defaultKeymap),
+        keymap.of([
+          ...defaultKeymap,
+          {
+            key: "Mod-s",
+            run: () => {
+              void this.saveActiveFile();
+              return true;
+            },
+          },
+        ]),
         monochromeTheme,
         monochromeSyntax,
         ...(langExt ? [langExt] : []),
@@ -522,8 +546,54 @@ class IncodeApp {
     this.brains = brainsResp.profiles;
     this.activeBrainId = brainsResp.active_brain_id;
     this.updateHeaderPills();
+    await this.refreshRecentRepos();
     if (workspace) {
       await Promise.all([this.refreshFiles(), this.refreshGit(), this.restoreHistory()]);
+    }
+  }
+
+  private async refreshRecentRepos() {
+    const card = document.getElementById("recent-repos-card");
+    const list = document.getElementById("recent-repos-list");
+    if (!card || !list) return;
+    try {
+      const { recent } = await api.recentWorkspaces();
+      if (!recent.length) {
+        card.style.display = "none";
+        return;
+      }
+      card.style.display = "block";
+      list.innerHTML = "";
+      for (const r of recent) {
+        const item = document.createElement("div");
+        item.className = "list-item";
+        const modeLabel = r.mode === "direct_git_hub" ? "GitHub Direct" : "Local";
+        item.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(r.name)}</span><span class="badge">${modeLabel}</span>`;
+        item.onclick = async () => {
+          try {
+            if (r.local_path && r.mode === "local_storage") {
+              this.workspace = (await api.openLocal(r.local_path)).workspace;
+            } else if (r.owner && r.repo) {
+              this.workspace = (
+                await api.openGitHub({
+                  owner: r.owner,
+                  repo: r.repo,
+                  branch: r.branch ?? undefined,
+                  local_clone: r.mode === "local_storage",
+                  shallow: true,
+                })
+              ).workspace;
+            }
+            await this.refreshAll();
+            this.switchTab("files");
+          } catch (err) {
+            alert((err as Error).message);
+          }
+        };
+        list.appendChild(item);
+      }
+    } catch {
+      card.style.display = "none";
     }
   }
 
@@ -593,7 +663,10 @@ class IncodeApp {
 
     if (q.length >= 2 && this.workspace) {
       try {
-        const syms = await api.searchSymbols(q);
+        const [syms, textRes] = await Promise.all([
+          api.searchSymbols(q).catch(() => ({ symbols: [] })),
+          api.searchText(q).catch(() => ({ matches: [] })),
+        ]);
         if (syms.symbols.length > 0) {
           const hdr = document.createElement("div");
           hdr.className = "badge";
@@ -605,6 +678,21 @@ class IncodeApp {
             item.innerHTML = `<span><b>${this.escapeHtml(sym.name)}</b> <small style="color:var(--muted)">[${this.escapeHtml(sym.kind)}] ${this.escapeHtml(sym.file_path)}:${sym.start_line}</small></span>`;
             item.onclick = async () => {
               await this.openFile(sym.file_path, sym.start_line);
+            };
+            list.appendChild(item);
+          }
+        }
+        if (textRes.matches.length > 0) {
+          const hdr = document.createElement("div");
+          hdr.className = "badge";
+          hdr.textContent = `Full-Text Matches (${textRes.matches.length})`;
+          list.appendChild(hdr);
+          for (const m of textRes.matches.slice(0, 40)) {
+            const item = document.createElement("div");
+            item.className = "list-item";
+            item.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;"><b>${this.escapeHtml(m.path)}:${m.line}</b> <small style="color:var(--muted)">${this.escapeHtml(m.preview)}</small></span>`;
+            item.onclick = async () => {
+              await this.openFile(m.path, m.line);
             };
             list.appendChild(item);
           }
@@ -763,6 +851,10 @@ class IncodeApp {
   private async handleCommit(push: boolean) {
     const msg = (document.getElementById("commit-msg") as HTMLTextAreaElement).value.trim();
     if (!msg) return alert("Enter a commit message.");
+    const isDirect = this.workspace?.mode === "direct_git_hub";
+    if ((push || isDirect) && !confirm(isDirect ? "Commit directly to remote GitHub branch?" : "Commit and push to origin remote?")) {
+      return;
+    }
     try {
       const res = await api.gitCommit(msg, undefined, push);
       (document.getElementById("commit-msg") as HTMLTextAreaElement).value = "";
@@ -775,11 +867,15 @@ class IncodeApp {
 
   private async submitPrompt() {
     const input = document.getElementById("prompt-input") as HTMLTextAreaElement;
+    const sendBtn = document.getElementById("send-prompt") as HTMLButtonElement;
+    const stopBtn = document.getElementById("stop-prompt") as HTMLButtonElement;
     const text = input.value.trim();
     if (!text) return;
     input.value = "";
     this.appendChat("user", text);
     this.streamingMsgEl = null;
+    sendBtn.style.display = "none";
+    stopBtn.style.display = "inline-block";
     try {
       const res = await api.runPrompt(text, this.activeFilePath ?? undefined);
       if (!this.streamingMsgEl && res.reply) {
@@ -794,6 +890,9 @@ class IncodeApp {
       await this.refreshFiles();
     } catch (err) {
       this.appendChat("system-note", `Error: ${(err as Error).message}`);
+    } finally {
+      stopBtn.style.display = "none";
+      sendBtn.style.display = "inline-block";
     }
   }
 
@@ -946,14 +1045,31 @@ class IncodeApp {
     };
   }
 
-  private openKeysModal() {
+  private async openKeysModal() {
     const body = this.openModal("API Keys & GitHub OAuth");
+    const st = await api.secretStatus().then((r) => r.status).catch(() => ({
+      gemini_api_key: false,
+      openrouter_api_key: false,
+      custom_openai_api_key: false,
+      github_token: false,
+    }));
+    const badge = (ok: boolean) =>
+      `<span class="badge ${ok ? "" : "dirty"}">${ok ? "Configured" : "Not Set"}</span>`;
     body.innerHTML = `
-      <label style="font-size:12px;color:var(--muted)">Google Gemini API Key (Free Tier Default)</label>
+      <div class="card">
+        <h3>Google Gemini Free Tier Setup (Default)</h3>
+        <div style="font-size:12px; color:var(--muted); line-height:1.45;">
+          1. Create a free API key in <a href="https://aistudio.google.com/apikey" target="_blank" style="color:var(--text);">Google AI Studio</a>.<br/>
+          2. Paste your <code>AIza...</code> key below (stored only in your private vault).
+        </div>
+      </div>
+      <div class="row" style="justify-content:space-between;"><label style="font-size:12px;color:var(--muted)">Google Gemini API Key</label>${badge(st.gemini_api_key)}</div>
       <input id="key-gemini" type="password" placeholder="AIza..." />
-      <label style="font-size:12px;color:var(--muted)">OpenRouter API Key</label>
+      <div class="row" style="justify-content:space-between;"><label style="font-size:12px;color:var(--muted)">OpenRouter API Key</label>${badge(st.openrouter_api_key)}</div>
       <input id="key-openrouter" type="password" placeholder="sk-or-v1-..." />
-      <label style="font-size:12px;color:var(--muted)">GitHub Personal Access Token</label>
+      <div class="row" style="justify-content:space-between;"><label style="font-size:12px;color:var(--muted)">Custom OpenAI-Compatible API Key</label>${badge(st.custom_openai_api_key)}</div>
+      <input id="key-custom-openai" type="password" placeholder="Optional API key for Ollama/vLLM/Groq" />
+      <div class="row" style="justify-content:space-between;"><label style="font-size:12px;color:var(--muted)">GitHub Personal Access Token</label>${badge(st.github_token)}</div>
       <input id="key-github" type="password" placeholder="ghp_... / github_pat_..." />
       <button id="save-keys-btn" class="btn primary">Save Keys to Vault</button>
       <div class="card" style="margin-top:8px;">
@@ -968,9 +1084,11 @@ class IncodeApp {
     document.getElementById("save-keys-btn")!.onclick = async () => {
       const g = (document.getElementById("key-gemini") as HTMLInputElement).value;
       const o = (document.getElementById("key-openrouter") as HTMLInputElement).value;
+      const c = (document.getElementById("key-custom-openai") as HTMLInputElement).value;
       const gh = (document.getElementById("key-github") as HTMLInputElement).value;
       if (g) await api.setSecret("gemini_api_key", g);
       if (o) await api.setSecret("openrouter_api_key", o);
+      if (c) await api.setSecret("custom_openai_api_key", c);
       if (gh) await api.setSecret("github_token", gh);
       this.closeModal();
     };

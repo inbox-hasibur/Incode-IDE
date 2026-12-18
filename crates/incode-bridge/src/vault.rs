@@ -1,8 +1,24 @@
+use incode_git::RepoMode;
 use incode_providers::BrainProfile;
 use incode_runtime::RemoteSshTarget;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+
+/// Summary of a previously opened workspace persisted for quick 1-tap switching.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentWorkspace {
+    pub name: String,
+    pub mode: RepoMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_path: Option<String>,
+}
 
 /// Non-secret user preferences persisted in `<data_dir>/config.json`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -14,6 +30,8 @@ pub struct PersistedConfig {
     #[serde(default)]
     pub ssh_targets: Vec<RemoteSshTarget>,
     pub active_ssh_target_id: Option<String>,
+    #[serde(default)]
+    pub recent_workspaces: Vec<RecentWorkspace>,
 }
 
 /// App-private secret store persisted under `<data_dir>/vault.json` (never inside repo workspaces).

@@ -1,9 +1,9 @@
-use crate::vault::ConfigVault;
+use crate::vault::{ConfigVault, RecentWorkspace};
 use incode_core::{
     AgentContextSnapshot, AgentContextStore, AgentEvent, AgentSession, ApprovalPolicy,
     ChatMessage, CompletionRequest, DiffReport, DirtyChange, FileEntry, IncodeError, LocalVfs,
-    ModelStreamEvent, PendingPatch, RamVfs, Result, SecretRedactor, TerminalRunner, VfsProvider,
-    compute_diff,
+    ModelStreamEvent, PendingPatch, RamVfs, Result, SecretRedactor, TerminalRunner, TextMatch,
+    VfsProvider, compute_diff,
 };
 use incode_git::{
     DeviceFlowStart, DirectGitHubClient, GitBranchInfo, GitCommitSummary, GitHubDeviceFlowClient,
@@ -32,6 +32,15 @@ pub struct WorkspaceInfo {
     pub local_path: Option<String>,
     pub active_brain_id: String,
     pub approval_policy: ApprovalPolicy,
+}
+
+/// Boolean presence flags for stored credentials without exposing secret values.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SecretStatus {
+    pub gemini_api_key: bool,
+    pub openrouter_api_key: bool,
+    pub custom_openai_api_key: bool,
+    pub github_token: bool,
 }
 
 /// Active workspace container owning VFS, AST index, Git mode, and Agent session.
@@ -166,6 +175,7 @@ impl AppEngine {
             session,
         });
 
+        self.record_recent_workspace(&info);
         Ok(info)
     }
 
@@ -247,6 +257,7 @@ impl AppEngine {
             session,
         });
 
+        self.record_recent_workspace(&info);
         Ok(info)
     }
 
@@ -384,6 +395,34 @@ impl AppEngine {
     pub async fn delete_file(&self, path: &str) -> Result<()> {
         let vfs = self.current_vfs().await?;
         vfs.delete_file(path).await
+    }
+
+    pub async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<TextMatch>> {
+        if query.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let vfs = self.current_vfs().await?;
+        vfs.search_text(query, limit.clamp(1, 100)).await
+    }
+
+    pub fn recent_workspaces(&self) -> Vec<RecentWorkspace> {
+        self.vault.load_config().recent_workspaces
+    }
+
+    fn record_recent_workspace(&self, info: &WorkspaceInfo) {
+        let entry = RecentWorkspace {
+            name: info.name.clone(),
+            mode: info.mode,
+            owner: info.repo_ref.as_ref().map(|r| r.owner.clone()),
+            repo: info.repo_ref.as_ref().map(|r| r.repo.clone()),
+            branch: info.repo_ref.as_ref().map(|r| r.branch.clone()),
+            local_path: info.local_path.clone(),
+        };
+        let mut cfg = self.vault.load_config();
+        cfg.recent_workspaces.retain(|existing| existing != &entry);
+        cfg.recent_workspaces.insert(0, entry);
+        cfg.recent_workspaces.truncate(8);
+        self.vault.save_config(&cfg);
     }
 
     pub async fn dirty_changes(&self) -> Result<Vec<DirtyChange>> {
@@ -687,6 +726,31 @@ impl AppEngine {
         }
     }
 
+    pub async fn secret_status(&self) -> SecretStatus {
+        let reg = self.providers.read().await;
+        let has_key = |secret_key: &str, env_var: &str| -> bool {
+            reg.secrets
+                .get(secret_key)
+                .map(|v| !v.trim().is_empty())
+                .unwrap_or(false)
+                || std::env::var(env_var)
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false)
+        };
+        SecretStatus {
+            gemini_api_key: has_key("gemini_api_key", "GEMINI_API_KEY"),
+            openrouter_api_key: has_key("openrouter_api_key", "OPENROUTER_API_KEY"),
+            custom_openai_api_key: has_key("custom_openai_api_key", "OPENAI_API_KEY"),
+            github_token: self
+                .github_token
+                .read()
+                .await
+                .as_ref()
+                .map(|v| !v.trim().is_empty())
+                .unwrap_or(false),
+        }
+    }
+
     pub async fn git_checkout(&self, branch: &str, create: bool) -> Result<WorkspaceInfo> {
         let (mode, repo_ref, local_path) = {
             let guard = self.workspace.read().await;
@@ -873,6 +937,15 @@ impl AppEngine {
             .await;
         let _ = fwd.await;
         res
+    }
+
+    pub async fn cancel_agent(&self) -> Result<bool> {
+        let guard = self.workspace.read().await;
+        let Some(ws) = guard.as_ref() else {
+            return Ok(false);
+        };
+        ws.session.cancel_turn();
+        Ok(true)
     }
 
     pub async fn chat_history(&self) -> Result<Vec<ChatMessage>> {

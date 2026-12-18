@@ -165,6 +165,7 @@ pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
     let api = Router::new()
         .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
         .route("/api/workspace", get(get_workspace))
+        .route("/api/workspace/recent", get(recent_workspaces))
         .route("/api/workspace/open-local", post(open_local))
         .route("/api/workspace/open-github", post(open_github))
         .route("/api/workspace/upgrade-local", post(upgrade_local))
@@ -172,6 +173,7 @@ pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
         .route("/api/files/read", get(read_file))
         .route("/api/files/write", post(write_file))
         .route("/api/files/delete", post(delete_file))
+        .route("/api/files/search", get(search_text))
         .route("/api/files/dirty", get(dirty_changes))
         .route("/api/files/diff", get(dirty_diff))
         .route("/api/index/rebuild", post(rebuild_index))
@@ -193,6 +195,7 @@ pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
         .route("/api/brains/select", post(select_brain))
         .route("/api/brains/upsert", post(upsert_brain))
         .route("/api/secrets", post(set_secret))
+        .route("/api/secrets/status", get(secret_status))
         .route("/api/models/gguf", get(gguf_catalog))
         .route("/api/models/gguf/installed", get(gguf_installed))
         .route("/api/models/gguf/download", post(gguf_download))
@@ -204,6 +207,7 @@ pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
         .route("/api/runtime/ssh", get(list_ssh).post(upsert_ssh))
         .route("/api/runtime/select", post(select_runtime))
         .route("/api/agent/prompt", post(run_prompt))
+        .route("/api/agent/cancel", post(cancel_agent))
         .route("/api/agent/history", get(chat_history))
         .route("/api/agent/pending-patches", get(pending_patches))
         .route("/api/agent/apply-patch", post(apply_patch))
@@ -224,6 +228,10 @@ pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
 async fn get_workspace(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
     let info = eng.workspace_info().await?;
     Ok(Json(json!({ "workspace": info })))
+}
+
+async fn recent_workspaces(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    Ok(Json(json!({ "recent": eng.recent_workspaces() })))
 }
 
 async fn open_local(
@@ -283,6 +291,14 @@ async fn delete_file(
 ) -> ApiResult<serde_json::Value> {
     eng.delete_file(&req.path).await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+async fn search_text(
+    State(eng): State<AppEngine>,
+    Query(q): Query<SearchQuery>,
+) -> ApiResult<serde_json::Value> {
+    let matches = eng.search_text(&q.q, q.limit.unwrap_or(40)).await?;
+    Ok(Json(json!({ "matches": matches })))
 }
 
 async fn dirty_changes(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
@@ -425,6 +441,11 @@ async fn set_secret(
     Ok(Json(json!({ "ok": true })))
 }
 
+async fn secret_status(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let status = eng.secret_status().await;
+    Ok(Json(json!({ "status": status })))
+}
+
 async fn gguf_catalog(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
     let models = eng.gguf_catalog().await;
     Ok(Json(json!({ "models": models })))
@@ -511,6 +532,11 @@ async fn run_prompt(
         .run_agent_prompt(&req.prompt, req.active_file, req.cursor_line)
         .await?;
     Ok(Json(json!({ "reply": reply })))
+}
+
+async fn cancel_agent(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let cancelled = eng.cancel_agent().await?;
+    Ok(Json(json!({ "cancelled": cancelled })))
 }
 
 async fn chat_history(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {

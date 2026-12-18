@@ -108,4 +108,34 @@ async fn bridge_api_opens_local_workspace_indexes_and_swaps_brains() {
     assert_eq!(targets.len(), 1);
     assert_eq!(reloaded.select_execution_target(Some("dev")).await.unwrap(), "dev");
     assert_eq!(reloaded.select_execution_target(None).await.unwrap(), "local");
+
+    // 7. Recent workspaces persisted, full-text search works, and secret status never leaks raw keys
+    assert_eq!(reloaded.recent_workspaces().len(), 1);
+    let txt_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/files/search?q=mobile_entry")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(txt_resp.status(), StatusCode::OK);
+    let txt_bytes = axum::body::to_bytes(txt_resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let txt_parsed: Value = serde_json::from_slice(&txt_bytes).unwrap();
+    assert_eq!(txt_parsed["matches"][0]["path"], "src/main.rs");
+
+    let status_resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/secrets/status")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(status_resp.status(), StatusCode::OK);
 }

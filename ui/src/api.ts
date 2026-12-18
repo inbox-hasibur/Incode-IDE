@@ -115,6 +115,28 @@ export interface PendingPatch {
   report: DiffReport;
 }
 
+export interface RecentWorkspace {
+  name: string;
+  mode: RepoMode;
+  owner?: string | null;
+  repo?: string | null;
+  branch?: string | null;
+  local_path?: string | null;
+}
+
+export interface TextMatch {
+  path: string;
+  line: number;
+  preview: string;
+}
+
+export interface SecretStatus {
+  gemini_api_key: boolean;
+  openrouter_api_key: boolean;
+  custom_openai_api_key: boolean;
+  github_token: boolean;
+}
+
 export interface ToolchainPack {
   id: string;
   display_name: string;
@@ -176,6 +198,11 @@ export const api = {
     isTauriRuntime()
       ? { workspace: await invoke<WorkspaceInfo | null>("workspace_info") }
       : requestJson<{ workspace: WorkspaceInfo | null }>("/api/workspace"),
+
+  recentWorkspaces: async () =>
+    isTauriRuntime()
+      ? { recent: await invoke<RecentWorkspace[]>("recent_workspaces") }
+      : requestJson<{ recent: RecentWorkspace[] }>("/api/workspace/recent"),
 
   openLocal: async (path: string) =>
     isTauriRuntime()
@@ -248,6 +275,11 @@ export const api = {
       body: JSON.stringify({ path }),
     });
   },
+
+  searchText: async (q: string) =>
+    isTauriRuntime()
+      ? { matches: await invoke<TextMatch[]>("search_text", { query: q, limit: 40 }) }
+      : requestJson<{ matches: TextMatch[] }>(`/api/files/search?q=${encodeURIComponent(q)}`),
 
   searchSymbols: async (q: string) =>
     isTauriRuntime()
@@ -365,6 +397,11 @@ export const api = {
     });
   },
 
+  secretStatus: async () =>
+    isTauriRuntime()
+      ? { status: await invoke<SecretStatus>("secret_status") }
+      : requestJson<{ status: SecretStatus }>("/api/secrets/status"),
+
   runPrompt: async (prompt: string, active_file?: string, cursor_line?: number) =>
     isTauriRuntime()
       ? {
@@ -378,6 +415,11 @@ export const api = {
           method: "POST",
           body: JSON.stringify({ prompt, active_file, cursor_line }),
         }),
+
+  cancelAgent: async () =>
+    isTauriRuntime()
+      ? { cancelled: await invoke<boolean>("cancel_agent") }
+      : requestJson<{ cancelled: boolean }>("/api/agent/cancel", { method: "POST" }),
 
   applyPatch: async (proposal_id: string) =>
     isTauriRuntime()

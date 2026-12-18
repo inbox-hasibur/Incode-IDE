@@ -1,7 +1,7 @@
-use incode_bridge::{AppEngine, WorkspaceInfo};
+use incode_bridge::{AppEngine, RecentWorkspace, SecretStatus, WorkspaceInfo};
 use incode_core::{
     AgentContextSnapshot, ApprovalPolicy, ChatMessage, DiffReport, DirtyChange, FileEntry,
-    PendingPatch,
+    PendingPatch, TextMatch,
 };
 use incode_git::{
     DeviceFlowStart, GitBranchInfo, GitCommitSummary, GitStatusEntry, OAuthPollResult,
@@ -26,6 +26,11 @@ struct TerminalChunkEvent {
 #[tauri::command]
 async fn workspace_info(state: State<'_, TauriAppState>) -> Result<Option<WorkspaceInfo>, String> {
     state.engine.workspace_info().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn recent_workspaces(state: State<'_, TauriAppState>) -> Result<Vec<RecentWorkspace>, String> {
+    Ok(state.engine.recent_workspaces())
 }
 
 #[tauri::command]
@@ -478,6 +483,33 @@ async fn reject_pending_patch(
 }
 
 #[tauri::command]
+async fn search_text(
+    state: State<'_, TauriAppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<TextMatch>, String> {
+    state
+        .engine
+        .search_text(&query, limit.unwrap_or(40))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn secret_status(state: State<'_, TauriAppState>) -> Result<SecretStatus, String> {
+    Ok(state.engine.secret_status().await)
+}
+
+#[tauri::command]
+async fn cancel_agent(state: State<'_, TauriAppState>) -> Result<bool, String> {
+    state
+        .engine
+        .cancel_agent()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn terminal_spawn(
     app: AppHandle,
     state: State<'_, TauriAppState>,
@@ -578,6 +610,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             workspace_info,
+            recent_workspaces,
             open_local_workspace,
             open_github_repo,
             upgrade_direct_to_local,
@@ -586,6 +619,7 @@ pub fn run() {
             file_symbols,
             write_file,
             delete_file,
+            search_text,
             dirty_changes,
             dirty_diff,
             index_workspace,
@@ -605,7 +639,9 @@ pub fn run() {
             select_brain,
             upsert_brain,
             set_secret,
+            secret_status,
             run_agent_prompt,
+            cancel_agent,
             chat_history,
             pending_patches,
             apply_pending_patch,
