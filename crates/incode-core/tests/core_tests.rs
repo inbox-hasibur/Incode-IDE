@@ -272,4 +272,7 @@ async fn agent_turn_can_be_cancelled_cooperatively() {
         .await
         .unwrap();
     assert!(reply.contains("[Stopped by user]"));
+
+    session.clear_history().await.unwrap();
+    assert!(session.history.read().await.is_empty());
 }

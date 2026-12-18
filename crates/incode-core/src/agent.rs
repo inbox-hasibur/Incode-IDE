@@ -401,6 +401,16 @@ impl AgentSession {
         *self.terminal_runner.write().await = runner;
     }
 
+    /// Clears conversation history and queued patches while keeping workspace architecture and index intact.
+    pub async fn clear_history(&self) -> Result<()> {
+        self.history.write().await.clear();
+        self.pending_patches.write().await.clear();
+        self.snapshots.write().await.clear();
+        let ctx = self.context_store.write().await;
+        ctx.save_chat_history_json("[]")?;
+        Ok(())
+    }
+
     /// Compiles a fresh Context Capsule and records a Brain Swap ledger marker when switching models.
     pub async fn notify_brain_swap(
         &self,

@@ -129,6 +129,7 @@ async fn bridge_api_opens_local_workspace_indexes_and_swaps_brains() {
     assert_eq!(txt_parsed["matches"][0]["path"], "src/main.rs");
 
     let status_resp = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri("/api/secrets/status")
@@ -138,4 +139,15 @@ async fn bridge_api_opens_local_workspace_indexes_and_swaps_brains() {
         .await
         .unwrap();
     assert_eq!(status_resp.status(), StatusCode::OK);
+
+    let caps_resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/runtime/capabilities")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(caps_resp.status(), StatusCode::OK);
 }

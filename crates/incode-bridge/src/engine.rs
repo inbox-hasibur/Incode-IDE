@@ -10,13 +10,14 @@ use incode_git::{
     GitHubRepoRef, GitStatusEntry, LocalGitEngine, OAuthPollResult, RepoMode,
     materialize_direct_to_local,
 };
-use incode_index::{AstSymbol, IndexStats, IndexStore, IndexedSymbol};
+use incode_index::{AstEdge, AstSymbol, IndexStats, IndexStore, IndexedSymbol};
 use incode_providers::{
     BrainProfile, GgufModelManager, GgufModelSpec, InstalledGgufModel, ProviderRegistry,
 };
 use incode_runtime::{
     InstalledToolchain, LocalShellExecutor, PRootBootstrapManager, PRootConfig, RemoteSshExecutor,
-    RemoteSshTarget, ToolchainPack, TerminalSessionManager, available_toolchains,
+    RemoteSshTarget, RuntimeCapabilities, ToolchainPack, TerminalSessionManager,
+    available_toolchains, detect_runtime_capabilities,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -397,6 +398,20 @@ impl AppEngine {
         vfs.delete_file(path).await
     }
 
+    pub async fn revert_file(&self, path: &str) -> Result<String> {
+        let (vfs, index) = {
+            let guard = self.workspace.read().await;
+            let ws = guard
+                .as_ref()
+                .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+            (ws.vfs.clone(), ws.index.clone())
+        };
+        vfs.revert_file(path).await?;
+        let restored = vfs.read_file(path).await?;
+        let _ = index.index_file(path, &restored);
+        Ok(restored)
+    }
+
     pub async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<TextMatch>> {
         if query.trim().is_empty() {
             return Ok(Vec::new());
@@ -486,6 +501,14 @@ impl AppEngine {
             .as_ref()
             .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
         ws.index.symbols_for_file(path)
+    }
+
+    pub async fn file_edges(&self, path: &str) -> Result<Vec<AstEdge>> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        ws.index.edges_for_file(path)
     }
 
     pub async fn context_snapshot(&self) -> Result<AgentContextSnapshot> {
@@ -957,6 +980,14 @@ impl AppEngine {
         Ok(hist)
     }
 
+    pub async fn clear_chat_history(&self) -> Result<()> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        ws.session.clear_history().await
+    }
+
     pub async fn apply_pending_patch(&self, proposal_id: &str) -> Result<DiffReport> {
         let guard = self.workspace.read().await;
         let ws = guard
@@ -1004,6 +1035,10 @@ impl AppEngine {
 
     pub fn toolchains(&self) -> Vec<ToolchainPack> {
         available_toolchains()
+    }
+
+    pub fn runtime_capabilities(&self) -> RuntimeCapabilities {
+        detect_runtime_capabilities()
     }
 
     pub fn toolchain_installed(&self) -> Result<Vec<InstalledToolchain>> {

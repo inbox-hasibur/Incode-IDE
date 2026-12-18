@@ -1,4 +1,4 @@
-use crate::parser::{AstSymbol, parse_source};
+use crate::parser::{AstEdge, AstSymbol, parse_source};
 use crate::vector::{cosine_similarity, decode_f32_le, embed_text, encode_f32_le};
 use async_trait::async_trait;
 use chrono::Utc;
@@ -309,6 +309,30 @@ impl IndexStore {
                     signature: row.get(2)?,
                     start_line: row.get::<_, i64>(3)? as usize,
                     end_line: row.get::<_, i64>(4)? as usize,
+                })
+            })
+            .map_err(|e| IncodeError::Index(e.to_string()))?;
+
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| IncodeError::Index(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
+    /// Lists import/include dependency edges extracted for a specific workspace file.
+    pub fn edges_for_file(&self, file_path: &str) -> Result<Vec<AstEdge>> {
+        let conn = self.conn.lock().map_err(|e| IncodeError::Index(e.to_string()))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT target_specifier, kind FROM edges WHERE source_path = ?1 ORDER BY id ASC",
+            )
+            .map_err(|e| IncodeError::Index(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![file_path], |row| {
+                Ok(AstEdge {
+                    target_specifier: row.get(0)?,
+                    kind: row.get(1)?,
                 })
             })
             .map_err(|e| IncodeError::Index(e.to_string()))?;

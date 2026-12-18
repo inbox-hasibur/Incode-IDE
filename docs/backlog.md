@@ -1,17 +1,29 @@
 # Incode IDE — Engineering Backlog
 
-> **Reference:** [architecture.md](./architecture.md)  
+> **Reference:** [architecture.md](./architecture.md) · **Last Synced:** 2026-12-18 (`58` Tauri commands · `23` integration tests)  
 > **Priorities:** `P0` = MVP Blocker · `P1` = Core Experience · `P2` = Enhancement / Polish  
 > **Status Legend:** `[ ]` Planned · `[~]` In Progress · `[x]` Done
+
+## Progress Overview
+
+| Phase / Milestone | Done | In Progress | Planned | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| **Phase 0 — Technical Spikes** | 0 | 0 | 3 | Blocked on local Android SDK / NDK & ARM64 device |
+| **Milestone 1 — Core Shell, VFS & Direct GitHub** | 5 | 2 | 0 | UI, VFS, Diffs, RAM Direct Mode, Revert/Delete complete |
+| **Milestone 2 — Brain Swap & Knowledge Base** | 9 | 0 | 0 | Tree-sitter, SQLite + edges, Gemini 429 retry, Cancel/Clear |
+| **Milestone 3 — Local Storage (`libgit2`) & Git UX** | 3 | 1 | 0 | Host `libgit2` clone/pull/commit/push/commits UI complete |
+| **Milestone 4 — Execution (`PRoot` + PTY + SSH)** | 4 | 2 | 0 | Real OS PTY, Remote SSH, PRoot manager, Android Kotlin templates |
+| **Milestone 5 — Offline AI (`llama.cpp`) & Vectors** | 2 | 2 | 0 | GGUF manager, GBNF tools, RRF vectors, `native/cpp/` CMake ready |
+| **Milestone 6 — Guardrails & CI/CD** | 4 | 0 | 0 | Approvals, Rollback, Voice, 23 integration tests, GitHub CI |
 
 ---
 
 ## Phase 0 — Technical Spikes & Risk Validation
 
-> Resolve high-risk native mobile build and OS policy constraints before scaling feature work.
+> Resolve high-risk native mobile build and OS policy constraints on physical mobile toolchains. *(Host checks + `.github/workflows/ci.yml` NDK compile validation already wired; device execution pending Android SDK/device.)*
 
 - [ ] **SPIKE-01** (`P0`, `src-tauri` / `native`) **Tauri 2.0 Mobile + NDK Native Core Linking**
-  - **Goal:** Prove end-to-end compilation of a Rust workspace (`libincode_core.so`) linking C libraries (`libgit2`, `tree-sitter`, `sqlite3` + `sqlite-vec`) for `aarch64-linux-android` via Android NDK and loading inside Tauri 2.0 Android WebView.
+  - **Goal:** Prove end-to-end APK boot and FFI linking of `libincode_core.so` + C libraries (`libgit2`, `tree-sitter`, `sqlite3`) for `aarch64-linux-android`.
   - **Acceptance Criteria:** Debug APK boots on physical ARM64 Android device and executes a round-trip Rust FFI call creating an in-memory SQLite table and Tree-sitter parse tree.
 
 - [ ] **SPIKE-02** (`P0`, `incode-runtime`) **Android `W^X` / `targetSdk` `execve` Validation for PRoot**
@@ -19,7 +31,7 @@
   - **Acceptance Criteria:** Documented decision record confirming how `clang` / `python` execute without root on Android 13–16, including fallback boundaries for Play Store builds.
 
 - [ ] **SPIKE-03** (`P1`, `incode-providers` / `native`) **`llama.cpp` Mobile Memory & Speed Benchmark**
-  - **Goal:** Cross-compile `llama.cpp` with ARM64 NEON (+ Vulkan probe) and benchmark `Qwen2.5-Coder-1.5B-Instruct` and `3B` (`Q4_K_M`) on an 8 GB RAM phone.
+  - **Goal:** Cross-compile `native/cpp/` + `llama.cpp` with ARM64 NEON (+ Vulkan probe) and benchmark `Qwen2.5-Coder-1.5B-Instruct` and `3B` (`Q4_K_M`) on an 8 GB RAM phone.
   - **Acceptance Criteria:** Measure peak RSS, cold-load latency, tokens/sec, and reliable GBNF grammar-constrained JSON tool call output without OS OOM kill.
 
 ---
@@ -30,26 +42,21 @@
 
 ### Workspace & App Shell
 - [~] **INC-101** (`P0`, `repo`) **Initialize Cargo Workspace & Tauri 2.0 Mobile Project**
-  - Create workspace crates (`incode-core`, `incode-providers`, `incode-git`, `incode-index`, `incode-runtime`, `incode-bridge`), `src-tauri/`, and `ui/`. *(Host workspace + Tauri 2.0 shell check verified; Android NDK/iOS target compilation pending SDK setup.)*
+  - Created 6 workspace crates (`incode-core`, `incode-providers`, `incode-git`, `incode-index`, `incode-runtime`, `incode-bridge`), `src-tauri/` (`58` commands), `native/` templates, and `ui/`. *(Host workspace + Tauri shell verified; `cargo tauri android init` pending local SDK.)*
 - [x] **INC-102** (`P0`, `ui`) **Responsive Mobile IDE Shell & Navigation**
-  - Bottom tab bar / swipeable panels: **Agent**, **Code**, **Files**, **Git**, **Terminal**.
-  - Top status pill showing `[Model | Context % | GitHub Direct / Local Mode]`.
+  - Monochrome Antigravity theme (`#141416`, `#1b1b1e`, `#f4f4f5`) with bottom tab bar (**Agent**, **Code**, **Files**, **Git**, **Term**), 3-column desktop/tablet split (`@media (min-width: 960px)`), topbar repo/mode/brain pills, and 1-tap Recent Repositories.
 - [x] **INC-103** (`P0`, `ui`) **CodeMirror 6 Touch Editor & Keyboard Accessory Bar**
-  - Configure CodeMirror 6 with touch-friendly line selection, syntax highlighting, line numbers, and viewport virtual scrolling.
-  - Pin custom programming bar above the soft keyboard (`Tab`, `{`, `}`, `(`, `)`, `[`, `]`, `=>`, `;`, `/`, `Esc`, Undo/Redo, Accept/Reject Hunk).
+  - Monochrome syntax highlighting (`@lezer/highlight`), `Mod-s` save & `Ctrl/Cmd+Enter` agent shortcuts, `Revert` discard button, AST symbol + dependency count dropdown, and pinned touch accessory bar (`Tab`, `{}`, `()`, `[]`, `=>`, `;`, `/`, `Undo`, `Redo`).
 
 ### Virtual Filesystem & Direct GitHub Mode
 - [x] **INC-104** (`P0`, `incode-core`) **Unified `VfsProvider` Trait & Dirty Buffer Overlay**
-  - Define async trait for `list_dir`, `read_file`, `write_file`, `stat`, and `search`.
-  - Track unsaved/modified buffers in an overlay so diffs and AI tools see live edits before committing.
+  - Async `RamVfs` + `LocalVfs` supporting `list_files`, `read_file`, `write_file`, `delete_file`, `revert_file`, `dirty_changes`, and `search_text`, wired to UI `+` create, `x` delete, `Revert`, and combined Files AST + Full-Text search.
 - [~] **INC-105** (`P0`, `src-tauri`) **Secure Credential Vault (Keystore / Keychain)**
-  - Store GitHub OAuth/PAT and AI API keys exclusively in Android Keystore / iOS Keychain. *(Implemented `ConfigVault`, GitHub OAuth Device Flow, and Android Keystore AES-256-GCM Kotlin bridge `native/android/IncodeVaultPlugin.kt`; Android/iOS project init pending mobile SDK.)*
+  - Implemented `ConfigVault` (`config.json` + `0600` `vault.json`), safe boolean `secret_status` badges (`Configured` / `Not Set`), GitHub OAuth Device Flow, and Android Keystore AES-256-GCM Kotlin bridge (`native/android/IncodeVaultPlugin.kt`); Android/iOS binding init pending mobile SDK.
 - [x] **INC-106** (`P0`, `incode-git`) **Direct GitHub Mode — Tree & Lazy Blob Loader**
-  - Fetch repo tree via GitHub REST API (`GET /repos/{owner}/{repo}/git/trees/{sha}?recursive=1`) using `reqwest` + `tokio`.
-  - Lazily fetch file blobs on open into an in-memory LRU cache (with optional bounded disk metadata cache) and handle binary/large-file guards cleanly.
+  - Recursive Git Tree API loader (`GET /repos/{owner}/{repo}/git/trees/{sha}?recursive=1`) with lazy base64 blob caching into `RamVfs`.
 - [x] **INC-107** (`P0`, `incode-git`) **Direct GitHub Mode — Diff View & Remote Branch Commit**
-  - Generate unified diffs (`similar` crate) comparing dirty RAM buffers against base blob SHAs.
-  - Commit changes to an existing or new branch atomically via GitHub Git Data API (Create Blobs -> Create Tree -> Create Commit -> Update Ref) with conflict detection.
+  - Unified diffs (`similar`) comparing dirty RAM buffers against base SHAs + atomic remote commits via GitHub Git Data API (Blobs -> Tree -> Commit -> Update Ref).
 
 ---
 
@@ -59,30 +66,27 @@
 
 ### Knowledge Base & AST Indexing (`incode-index`)
 - [x] **INC-201** (`P0`, `incode-index`) **Tree-sitter C Multi-Language Parser Integration**
-  - Bundle core Tree-sitter grammars (TypeScript/JS, Rust, Python, C) and expose AST extraction over `VfsProvider` (works in both RAM Direct mode and Local mode).
+  - Embedded C Tree-sitter grammars for Rust, TypeScript/TSX/JS, Python, and C across both `RamVfs` and `LocalVfs`.
 - [x] **INC-202** (`P0`, `incode-index`) **SQLite Symbol & Dependency Index (`symbol_index.db`)**
-  - Persist file SHA-256 hashes, extracted symbols (functions, structs/classes, signatures, line ranges), and import/call edges.
-  - Implement incremental re-indexing when buffers change.
+  - Persists SHA-256 file hashes, AST symbols, `edges` (`edges_for_file` query exposed to bridge/Tauri/UI), and `vec_chunks` inside SQLite transactions with incremental re-indexing.
 - [x] **INC-203** (`P0`, `incode-core`) **`.agent-context/` Manager & Secret Scrubber**
-  - Maintain `architecture.md`, `session_ledger.md`, and rolling `git_summary.txt`.
-  - Add outbound secret redaction filter (API keys, `.env` secrets, private keys) before context leaves device.
+  - Manages `architecture.md`, `session_ledger.md`, `git_summary.txt`, and redacted `.agent-context/chat_history.json` (`SecretRedactor`).
 
 ### Unified AI Router & Brain Swap (`incode-providers`)
 - [x] **INC-204** (`P0`, `incode-providers`) **Unified `ModelProvider` Trait & Tool Schema Normalizer**
-  - Define normalized streaming responses (text delta, reasoning delta, tool call, token usage) and canonical tool definitions (`read_file`, `write_file`, `apply_diff`, `list_dir`, `search_text`, `search_ast`, `git_diff`).
+  - Normalized streaming events and 8 canonical tools (`read_file`, `write_file`, `apply_diff`, `list_dir`, `search_text`, `search_ast`, `git_diff`, `run_terminal`) plus shared HTTP `429`/`502`/`503`/`504` backoff (`http_retry.rs`).
 - [x] **INC-205** (`P0`, `incode-providers`) **Google Gemini API Free Tier Provider (Default)**
-  - Implement Google AI Studio REST/SSE client with native function calling, token usage streaming, `Retry-After` / exponential backoff on HTTP 429/503, and a guided Keys setup panel in UI.
+  - Google AI Studio REST/SSE client with function calling, token usage tracking, exponential backoff + `Retry-After` handling on rate limits, and a 2-step **Keys** setup guide.
 - [x] **INC-206** (`P0`, `incode-providers`) **OpenRouter & OpenAI-Compatible Provider**
-  - Implement OpenRouter streaming + tool-calling client (supporting Claude, GPT, DeepSeek, Qwen) and custom Base URL support (Ollama / LM Studio / Groq).
+  - OpenRouter streaming + custom endpoints (Ollama / LM Studio / vLLM / Groq) with retry backoff and Custom Brain UI builder.
 - [x] **INC-207** (`P0`, `incode-core`) **Context Capsule Packer & Seamless Brain Swap**
-  - Build model-aware token budget packer (pinned `.agent-context/`, open editor viewport, `search_ast` hits, rolling turn summary).
-  - Trigger automatic Context Capsule injection whenever the user swaps active provider/model mid-session.
+  - Model-aware token budget packer + automatic `AgentEvent::BrainSwapped` Context Capsule injection when swapping providers mid-task.
 
 ### Agentic Loop & Mobile Chat UX
-- [x] **INC-208** (`P0`, `incode-core`) **Async Agent ReAct Loop & Diff Proposal Engine**
-  - Execute multi-step tool calls with loop/iteration caps, cancellation support, and checkpoint snapshots before file mutations.
+- [x] **INC-208** (`P0`, `incode-core`) **Async Agent ReAct Loop, Cancellation & Diff Proposal Engine**
+  - Multi-step tool execution, snapshot checkpoints, cooperative `AgentSession::cancel_turn` (**Stop** button), `clear_history` (**Clear** button), and persisted history restoration.
 - [x] **INC-209** (`P0`, `ui`) **Mobile Agent Chat & Interactive Diff Cards**
-  - Render streaming thoughts/responses, tool activity pills, and collapsible diff cards with one-tap **Apply**, **Reject**, and **Inspect in CodeMirror 6**.
+  - Streaming assistant responses, tool pills, and collapsible Diff Cards with **Apply**, **Reject**, and **Open File** actions.
 
 ---
 
@@ -91,15 +95,13 @@
 > **Milestone Goal:** Let users with phone storage pull full repositories locally, work completely offline like on a PC, inspect local `git diff`, commit, and push.
 
 - [~] **INC-301** (`P1`, `incode-git`) **Cross-Compile & Integrate `libgit2` via `git2` Crate**
-  - Wire TLS (`rustls`/`openssl`) + optional `libssh2` for Android NDK and iOS targets. *(Host `vendored-libgit2` compiled and tested; Android NDK TLS/`libssh2` build pending NDK.)*
+  - Split `reqwest` TLS (`default-tls` Windows, `rustls-tls` non-Windows/NDK); host `vendored-libgit2` verified and `incode-git` added to CI `android-ndk-check` (`cargo ndk -t arm64-v8a check`); physical device `libssh2` verification pending NDK/device.
 - [x] **INC-302** (`P1`, `incode-git`) **`LocalGitProvider` Operations**
-  - Implement `clone` (including shallow `--depth 1`), `fetch`, `pull` (`pull_fast_forward`), `branch`/`checkout`, `status`, `diff`, `stage`, `commit`, and `push` via `git2`, plus branch/pull controls in UI.
+  - Shallow `--depth 1` `clone`, `fetch`, `pull_fast_forward`, `branches`, `checkout_branch`, `status`, `diff_workdir`, `stage_and_commit`, `push`, and `recent_commits`.
 - [x] **INC-303** (`P1`, `incode-core` / `ui`) **Two-Mode Repository Toggle & Materialization**
-  - Add **Direct GitHub** vs **Local Storage** mode selector on repo open and in repo settings.
-  - Support **"Clone Locally"** (preserving dirty RAM buffers into the new local clone).
+  - **Direct GitHub** vs **Local Storage** selector + **"Clone Locally"** materialization preserving dirty RAM edits.
 - [x] **INC-304** (`P1`, `incode-git`) **Git Panel UI & `.agent-context/` Hygiene**
-  - Mobile Git tab for status list, unified diff preview, commit message input, and commit/push controls.
-  - Auto-add `.agent-context/` and `symbol_index.db` to `.git/info/exclude`.
+  - Status entries, unified diff preview, Recent Commits list, Branch selector / `+ Branch`, Pull, AI-drafted 2–5 word `Draft` commit button, explicit push/remote-commit confirmation, and `.git/info/exclude` protection.
 
 ---
 
@@ -108,17 +110,17 @@
 > **Milestone Goal:** Give the AI agent and user a real terminal and compiler toolchain on Android so code can be compiled, tested, and self-healed directly on-device (plus SSH offload for iOS / heavy builds).
 
 - [x] **INC-401** (`P1`, `incode-runtime` / `ui`) **Rust PTY & `xterm.js` Mobile Terminal**
-  - Upgraded `TerminalSessionManager` to real OS PTY (`portable-pty`: ConPTY on Windows, `openpty` on Unix/Android) with terminal resize sync (`FitAddon` <-> `resize`) and soft control keys (`Ctrl+C`, `Tab`, `ls`, `git status`).
+  - Real OS PTY (`portable-pty`: ConPTY / `openpty`, iOS compile guards), `FitAddon` resize sync, and soft touch keys (`ls`, `git status`, `Ctrl+C`, `Tab`).
 - [~] **INC-402** (`P1`, `src-tauri`) **Android Foreground Service for Agent & Build Persistence**
-  - Implemented Kotlin service template `native/android/IncodeAgentService.kt` (`FOREGROUND_SERVICE_DATA_SYNC` with ongoing progress & Stop action); manifest wiring after `cargo tauri android init` pending Android SDK.
+  - Implemented Kotlin template `native/android/IncodeAgentService.kt` (`FOREGROUND_SERVICE_DATA_SYNC`); Android manifest wiring after `cargo tauri android init` pending Android SDK.
 - [~] **INC-403** (`P1`, `incode-runtime`) **Android `PRoot` Bootstrap & On-Demand ARM64 Toolchains**
-  - `PRootConfig` command builder, `PRootBootstrapManager` (streaming download + SHA-256 verification + removal), and UI toolchain panel implemented; physical Android `execve` verification pending device/NDK.
+  - `PRootConfig` command builder, `PRootBootstrapManager` (download + SHA-256 verification + removal), `detect_runtime_capabilities()`, and UI install/remove/capability badges implemented; physical Android `execve` verification pending device.
 - [x] **INC-404** (`P1`, `incode-core`) **`run_terminal` Agent Tool & Self-Healing Build Loop**
-  - Execute workspace commands bounded by timeout & output limit, gated by `ApprovalPolicy::FullAutonomous`, returning exit code + diagnostics to the agent loop.
+  - Bounded command execution gated by `ApprovalPolicy::FullAutonomous`, returning exit codes and output to the agent.
 - [x] **INC-405** (`P1`, `incode-providers`) **CLI Subprocess AI Provider (`stdin`/`stdout`)**
-  - Spawn external CLI coding agents and bridge prompts, workspace context, and tool requests over structured `stdin`/`stdout` JSON or `<tool_call>` fallback streams.
+  - `CliSubprocessProvider` piping `incode.cli.v1` JSON lines or `<tool_call>` XML fallback streams over `stdin`/`stdout`.
 - [x] **INC-406** (`P1`, `incode-runtime`) **Remote SSH Execution & Terminal Backend (iOS + Offload)**
-  - Implemented `RemoteSshExecutor` (`TerminalRunner` via OpenSSH `BatchMode`), `ConfigVault` SSH target persistence, dynamic runtime switching in `AgentSession`, and UI SSH target manager.
+  - `RemoteSshExecutor` (OpenSSH `BatchMode=yes` with flag-injection validation), SSH target persistence in `ConfigVault`, live `AgentSession` runner switching, and UI SSH manager.
 
 ---
 
@@ -127,13 +129,13 @@
 > **Milestone Goal:** Enable completely offline, zero-login coding assistance on device hardware and upgrade knowledge-base retrieval with hybrid vector + AST search.
 
 - [~] **INC-501** (`P1`, `incode-providers` / `native`) **`llama.cpp` C/C++ Build & Rust FFI Bindings**
-  - `LocalLlamaProvider` HTTP/`llama-server` bridge implemented; in-process C++ FFI (`llama.cpp` NEON/Vulkan/Metal) pending CMake + Android NDK toolchain.
+  - `LocalLlamaProvider` HTTP/`llama-server` bridge + `detect_runtime_capabilities().has_llama_server` + C/C++ CMake bridge (`native/cpp/CMakeLists.txt`, `incode_llama_bridge.h/.cpp`) prepared; compiling `third_party/llama.cpp` inside Android APK pending NDK.
 - [x] **INC-502** (`P1`, `ui` / `incode-providers`) **GGUF Model Manager**
-  - Implemented `GgufModelManager` (`list_installed`, streaming `download_and_verify` with SHA-256 verification and `.part` rollback, `delete_model`) and wired UI download/delete manager.
+  - `GgufModelManager` (`list_installed`, streaming `.part` download + SHA-256 check, `delete_model`) and UI download/delete manager.
 - [x] **INC-503** (`P1`, `incode-providers`) **`LocalLlamaCpp` Provider + Grammar-Constrained Tool Calling**
-  - Implemented `FallbackToolParser` (`<tool_call>`) and GBNF grammar snippet so small local models invoke workspace tools through the unified loop.
+  - `FallbackToolParser` (`<tool_call>`) and `gbnf_tool_grammar()` enabling small local GGUF models to drive workspace tools.
 - [~] **INC-504** (`P2`, `incode-index`) **`sqlite-vec` Hybrid Semantic + AST Retrieval**
-  - Implemented 128-dim code identifier/trigram embeddings persisted in `vec_chunks.embedding` + RRF `search_hybrid` (`SymbolLookup`); native C `sqlite-vec` `vec0` extension hook pending CMake/NDK.
+  - 128-dim code subword/trigram embeddings persisted in `vec_chunks.embedding` + RRF `search_hybrid` implemented; C `sqlite-vec` `vec0` extension load hook pending NDK CMake.
 
 ---
 
@@ -142,10 +144,10 @@
 > **Milestone Goal:** Harden security, mobile UX speed, battery/thermal behavior, and automated CI/CD for public distribution.
 
 - [x] **INC-601** (`P1`, `incode-core`) **Tiered Approval Policies & Instant Rollback Checkpoints**
-  - `ApprovalPolicy` (`AutoApplyEdits`, `ProposeDiffs`, `FullAutonomous`) and `FileSnapshot` rollback stack implemented and wired to the UI.
+  - `ApprovalPolicy` (`AutoApplyEdits`, `ProposeDiffs`, `FullAutonomous`), explicit push/remote-commit confirm dialogs, and `FileSnapshot` rollback stack.
 - [x] **INC-602** (`P2`, `ui`) **Voice-to-Prompt & Mobile Quick Actions**
-  - Added Web Speech `SpeechRecognition` Voice-to-Prompt (`Mic`), quick slash chips (`/arch`, `/diff`, `/review`, `/fix`, `/test`), and commit message draft generator (`Draft`).
+  - `SpeechRecognition` Voice-to-Prompt (`Mic`), slash chips (`/arch`, `/diff`, `/review`, `/fix`, `/test`), AI commit draft (`Draft`), and `Mod-s` / `Ctrl+Enter` shortcuts.
 - [x] **INC-603** (`P1`, `incode-core` / `ci`) **Automated Test Suite & Mocked Integration Harness**
-  - Automated integration suites (23 tests) covering VFS, SecretRedactor, Brain Swap & `chat_history.json` persistence, cooperative turn cancellation, `ProposeDiffs` patch rejection, Tree-sitter + SQLite + hybrid vector indexing, Direct GitHub API & OAuth Device Flow mocks, `libgit2` pull/push, Gemini 429 retry + OpenRouter SSE mocks, CLI subprocess piping, GGUF SHA-256 manager, `portable-pty` shell execution, `PRootBootstrapManager`, `RemoteSshExecutor`, recent workspaces, full-text search, secret status, and Axum bridge endpoints.
+  - **23 integration tests** covering VFS/Revert, `SecretRedactor`, Brain Swap & `chat_history.json` persistence, cooperative turn cancellation, `ProposeDiffs` rejection, Tree-sitter AST + dependency edges + SQLite hybrid search, Direct GitHub & OAuth mocks, `libgit2` pull/push, Gemini 429 retry + OpenRouter SSE mocks, CLI piping, GGUF SHA-256 manager, `portable-pty`, `PRootBootstrapManager`, `RemoteSshExecutor`, recent workspaces, secret status, runtime capabilities, and Axum routes.
 - [x] **INC-604** (`P2`, `ci`) **CI/CD Build & Release Pipeline**
-  - Added `.github/workflows/ci.yml` running UI TypeScript/Vite build, Rust+C integration tests, Tauri check, and Android NDK `arm64-v8a` cross-compile checks.
+  - `.github/workflows/ci.yml` running UI build, Rust+C tests, `incode-tauri` check, and Android NDK `arm64-v8a` cross-compile checks.

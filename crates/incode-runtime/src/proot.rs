@@ -245,3 +245,51 @@ pub struct RemoteSshTarget {
     pub user: String,
     pub remote_workspace: String,
 }
+
+/// Host/device execution toolchain availability flags.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RuntimeCapabilities {
+    pub os: String,
+    pub arch: String,
+    pub has_git: bool,
+    pub has_ssh: bool,
+    pub has_proot: bool,
+    pub has_python: bool,
+    pub has_node: bool,
+    pub has_rustc: bool,
+    pub has_clang: bool,
+    pub has_llama_server: bool,
+}
+
+/// Probes PATH for available runtime, compiler, SSH, PRoot, and local LLM binaries.
+pub fn detect_runtime_capabilities() -> RuntimeCapabilities {
+    RuntimeCapabilities {
+        os: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        has_git: binary_exists_on_path(&["git"]),
+        has_ssh: binary_exists_on_path(&["ssh"]),
+        has_proot: binary_exists_on_path(&["proot"]),
+        has_python: binary_exists_on_path(&["python3", "python"]),
+        has_node: binary_exists_on_path(&["node"]),
+        has_rustc: binary_exists_on_path(&["rustc"]),
+        has_clang: binary_exists_on_path(&["clang", "gcc"]),
+        has_llama_server: binary_exists_on_path(&["llama-server"]),
+    }
+}
+
+fn binary_exists_on_path(names: &[&str]) -> bool {
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let exts: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ""] } else { &[""] };
+    for dir in std::env::split_paths(&path_var) {
+        for name in names {
+            for ext in exts {
+                if dir.join(format!("{name}{ext}")).is_file() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}

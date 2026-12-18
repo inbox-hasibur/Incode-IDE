@@ -6,9 +6,11 @@ use incode_core::{
 use incode_git::{
     DeviceFlowStart, GitBranchInfo, GitCommitSummary, GitStatusEntry, OAuthPollResult,
 };
-use incode_index::{AstSymbol, IndexStats, IndexedSymbol};
+use incode_index::{AstEdge, AstSymbol, IndexStats, IndexedSymbol};
 use incode_providers::{BrainProfile, GgufModelSpec, InstalledGgufModel};
-use incode_runtime::{InstalledToolchain, RemoteSshTarget, ToolchainPack};
+use incode_runtime::{
+    InstalledToolchain, RemoteSshTarget, RuntimeCapabilities, ToolchainPack,
+};
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -510,6 +512,43 @@ async fn cancel_agent(state: State<'_, TauriAppState>) -> Result<bool, String> {
 }
 
 #[tauri::command]
+async fn revert_file(state: State<'_, TauriAppState>, path: String) -> Result<String, String> {
+    state
+        .engine
+        .revert_file(&path)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn file_edges(
+    state: State<'_, TauriAppState>,
+    path: String,
+) -> Result<Vec<AstEdge>, String> {
+    state
+        .engine
+        .file_edges(&path)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn clear_chat_history(state: State<'_, TauriAppState>) -> Result<(), String> {
+    state
+        .engine
+        .clear_chat_history()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn runtime_capabilities(
+    state: State<'_, TauriAppState>,
+) -> Result<RuntimeCapabilities, String> {
+    Ok(state.engine.runtime_capabilities())
+}
+
+#[tauri::command]
 async fn terminal_spawn(
     app: AppHandle,
     state: State<'_, TauriAppState>,
@@ -617,8 +656,10 @@ pub fn run() {
             list_files,
             read_file,
             file_symbols,
+            file_edges,
             write_file,
             delete_file,
+            revert_file,
             search_text,
             dirty_changes,
             dirty_diff,
@@ -643,6 +684,7 @@ pub fn run() {
             run_agent_prompt,
             cancel_agent,
             chat_history,
+            clear_chat_history,
             pending_patches,
             apply_pending_patch,
             reject_pending_patch,
@@ -652,6 +694,7 @@ pub fn run() {
             gguf_installed,
             gguf_download,
             gguf_delete,
+            runtime_capabilities,
             toolchains,
             toolchain_installed,
             toolchain_install,

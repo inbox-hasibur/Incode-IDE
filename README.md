@@ -71,7 +71,7 @@ Switch between **Google Gemini Free API**, **OpenRouter**, **local CLI agents**,
 ## Current Status & Roadmap
 
 - **Verified on Host (`x86_64`):** All 6 Rust + C core crates compile and pass 23 integration tests (`incode-core`, `incode-index`, `incode-git`, `incode-providers`, `incode-runtime`, `incode-bridge`), `cargo check -p incode-tauri` passes, and the `ui/` TypeScript + Vite bundle (including `@tauri-apps/api` IPC bridge, CodeMirror 6, and xterm.js) builds cleanly.
-- **CI & Upcoming Mobile Hardware Milestones:** GitHub Actions CI (`.github/workflows/ci.yml`) validates UI builds, Rust/C tests, Tauri checks, and Android NDK `arm64-v8a` compilation. Native Android templates (`native/android/IncodeAgentService.kt` and `IncodeVaultPlugin.kt`) are prepared for `cargo tauri android init`; physical Android `.apk` / `PRoot` verification (`SPIKE-01`, `SPIKE-02`) and native C++ `llama.cpp` + `sqlite-vec` CMake builds (`SPIKE-03`, `INC-501`) remain on the roadmap. See [docs/backlog.md](docs/backlog.md) for full task status.
+- **CI & Upcoming Mobile Hardware Milestones:** GitHub Actions CI (`.github/workflows/ci.yml`) validates UI builds, Rust/C tests, Tauri checks, and Android NDK `arm64-v8a` compilation. Native Android templates (`native/android/`) and C/C++ CMake glue (`native/cpp/`) are prepared for `cargo tauri android init`; physical Android `.apk` / `PRoot` verification (`SPIKE-01`, `SPIKE-02`) and native C++ `llama.cpp` + `sqlite-vec` device benchmarks (`SPIKE-03`, `INC-501`) remain on the roadmap. See [docs/backlog.md](docs/backlog.md) for full task status.
 
 ---
 

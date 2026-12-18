@@ -12,7 +12,7 @@
 | **2** | **Brain-Swap Amnesia (Vendor Lock-In).** Switching mid-task from Gemini to Claude (via OpenRouter), an external CLI agent, or a local offline model wipes out conversation memory—you have to re-explain your whole repo every time. | **In-IDE Knowledge Base + Brain Swap Capsule.** Project memory lives *inside* the IDE (`.agent-context/` + Tree-sitter AST + SQLite index), not inside one AI vendor's session. Swapping brains automatically compiles a fresh **Context Capsule** so the new model continues seamlessly. |
 | **3** | **Phone Storage Exhaustion vs. Offline Git Needs.** Cloning large repositories fills limited phone storage, yet pure browser code viewers cannot commit cleanly or work offline on a plane or commute. | **Two-Mode GitHub Workflow Toggle.** Users switch per repository between **Direct GitHub Mode** (Zero Storage in RAM via GitHub API) and **Local Storage Mode** (PC-like `clone`, `branch`, `diff`, `commit`, and `push` via native `libgit2`), with one-tap upgrade between modes. |
 | **4** | **Paid Subscriptions & Broken Free Scraping Hacks.** Many AI tools require costly subscriptions, while attempting to scrape/tunnel consumer Google Search AI web pages breaks constantly due to dynamic fingerprinting, JS challenges, CAPTCHAs, and Terms of Service bans. | **Official Free Tier + True Zero-Login Offline AI.** Defaults to the official **Google Gemini API Free Tier** (paste a free Google AI Studio key), supports **OpenRouter** / custom endpoints / local CLI agents, and integrates **`llama.cpp`** (C/C++) for zero-login on-device GGUF models (e.g., Qwen2.5-Coder). |
-| **5** | **Desktop UIs Fail on Phone Screens.** Hover menus, tiny buttons, and virtual keyboards covering the editor make coding on a phone painful. | **Touch-First 5-Tab Workspace.** Bottom tabs (**Agent**, **Code**, **Files**, **Git**, **Term**), interactive diff cards (**Apply / Open File / Undo**), and a **CodeMirror 6** mobile accessory bar (`Tab`, `{}`, `()`, `[]`, `=>`, `;`, `/`, Undo/Redo) pinned above the keyboard. |
+| **5** | **Desktop UIs Fail on Phone Screens.** Hover menus, tiny buttons, and virtual keyboards covering the editor make coding on a phone painful. | **Monochrome Touch-First IDE UI.** Antigravity-aligned monochrome charcoal UI with 5 mobile tabs (**Agent**, **Code**, **Files**, **Git**, **Term**), 3-column tablet/desktop split layout, interactive **Apply / Reject** diff cards, Voice-to-Prompt, and a **CodeMirror 6** touch accessory bar (`Tab`, `{}`, `()`, `[]`, `=>`, `;`, `/`, Undo/Redo). |
 
 ---
 
@@ -35,11 +35,12 @@ Think of Incode IDE like a smart workshop divided into two parts:
 ```text
 +-------------------------------------------------------------------------+
 | Mobile UI Shell (ui/ - TypeScript, Vite, CodeMirror 6, xterm.js)        |
-|   Top Bar: [Repo Mode Pill] [Brain Swap Pill] [API Keys Vault]          |
-|   Tabs:    Agent Chat & Diff Cards | Code | Files & AST | Git | Term    |
+|   Monochrome Charcoal UI · Responsive 5-Tab Mobile / 3-Column Desktop   |
+|   Top Bar: [Repo Mode Pill] [Brain Swap Pill] [Keys & Status Badges]    |
+|   Features: Agent (Stop/Voice/Diffs), Code (Revert/Symbols), Files, Git |
 +------------------------------------+------------------------------------+
                                      |
-          Tauri 2.0 Commands / IPC   |   Axum HTTP + WebSocket Bridge
+          58 Tauri 2.0 IPC Commands  |   Axum HTTP + WebSocket Bridge
           (src-tauri/src/lib.rs)     |   (crates/incode-bridge)
                                      v
 +-------------------------------------------------------------------------+
@@ -48,22 +49,22 @@ Think of Incode IDE like a smart workshop divided into two parts:
 |  1. VFS & Context (incode-core)                                         |
 |     - RamVfs (Direct GitHub overlay) & LocalVfs (path-jailed disk)      |
 |     - .agent-context/ + SecretRedactor + Token-Budgeted ContextCapsule  |
-|     - AgentSession ReAct tool loop + ApprovalPolicy + Snapshot Rollback |
+|     - ReAct AgentSession + Cooperative Cancel + Snapshot Rollback       |
 |                                                                         |
 |  2. Native Code Knowledge Base (incode-index)                           |
 |     - C Tree-sitter parsers (Rust, TS/TSX/JS, Python, C)                |
-|     - C SQLite (symbol_index.db) incremental SHA-256 symbols & edges    |
+|     - C SQLite (symbol_index.db) SHA-256 symbols, edges & RRF vectors   |
 |                                                                         |
 |  3. Dual-Mode Git Engine (incode-git)                                   |
-|     - Mode 1: DirectGitHubClient (reqwest -> Git Trees, Blobs, Commits) |
+|     - Mode 1: DirectGitHubClient + GitHub OAuth Device Flow             |
 |     - Mode 2: LocalGitEngine (C libgit2 via git2) + Materialize Bridge  |
 |                                                                         |
 |  4. Pluggable Brain Router (incode-providers)                           |
-|     - GeminiProvider (Default), OpenAiCompatProvider (OpenRouter/LAN),  |
-|       CliSubprocessProvider (stdin/stdout), LocalLlamaProvider (GGUF)   |
+|     - GeminiProvider (Default + 429 Backoff), OpenRouter / LAN,         |
+|       CliSubprocessProvider (stdin/stdout), GGUF + GBNF llama.cpp       |
 |                                                                         |
 |  5. Execution & Terminal (incode-runtime)                               |
-|     - Shell runner + WebSocket terminal sessions + Android PRoot spec   |
+|     - Real OS PTY (portable-pty <-> xterm.js), PRoot Manager & SSH      |
 +-------------------------------------------------------------------------+
 ```
 
@@ -79,7 +80,7 @@ Think of Incode IDE like a smart workshop divided into two parts:
 | **Code Understanding** | **Tree-sitter (C)** + **SQLite (C)** | Maps every function and class in milliseconds | Native AST extraction + incremental SHA-256 `symbol_index.db` (`incode-index`) |
 | **Git & GitHub** | **libgit2 (C)** + **reqwest (Rust)** | Saves storage with RAM-only GitHub mode or full local Git | GitHub REST/Git Data API (`DirectGitHubClient`) + `git2` (`LocalGitEngine`) (`incode-git`) |
 | **AI Connectors** | **Gemini / OpenRouter / CLI / `llama.cpp`** | Plug in free, cloud, CLI, or offline AI brains | Normalized `AgentModel` trait, SSE streaming, `<tool_call>` GBNF fallback (`incode-providers`) |
-| **Android Sandbox** | **PRoot (C)** + **ARM64 Toolchains** | Lets Android phones compile & run code locally | Unprivileged `proot` launcher args & modular toolchain packs (`incode-runtime`) |
+| **Execution & Offload** | **portable-pty** + **PRoot** + **OpenSSH** | Real terminal inside phone or offloads builds to your home server | ConPTY/`openpty` PTY (`xterm.js`), ARM64 toolchain pack installer, and `RemoteSshExecutor` (`incode-runtime`) |
 
 ---
 

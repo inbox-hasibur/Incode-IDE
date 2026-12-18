@@ -69,6 +69,31 @@ export interface GitBranchInfo {
   is_current: boolean;
 }
 
+export interface GitCommitSummary {
+  sha: string;
+  summary: string;
+  author: string;
+  timestamp: number;
+}
+
+export interface AstEdge {
+  target_specifier: string;
+  kind: string;
+}
+
+export interface RuntimeCapabilities {
+  os: string;
+  arch: string;
+  has_git: boolean;
+  has_ssh: boolean;
+  has_proot: boolean;
+  has_python: boolean;
+  has_node: boolean;
+  has_rustc: boolean;
+  has_clang: boolean;
+  has_llama_server: boolean;
+}
+
 export interface GgufModelSpec {
   id: string;
   display_name: string;
@@ -281,6 +306,23 @@ export const api = {
       ? { matches: await invoke<TextMatch[]>("search_text", { query: q, limit: 40 }) }
       : requestJson<{ matches: TextMatch[] }>(`/api/files/search?q=${encodeURIComponent(q)}`),
 
+  revertFile: async (path: string) => {
+    if (isTauriRuntime()) {
+      const content = await invoke<string>("revert_file", { path });
+      const symbols = await invoke<AstSymbol[]>("file_symbols", { path }).catch(() => []);
+      return { path, content, symbols };
+    }
+    return requestJson<{ path: string; content: string; symbols: AstSymbol[] }>(
+      "/api/files/revert",
+      { method: "POST", body: JSON.stringify({ path }) }
+    );
+  },
+
+  fileEdges: async (path: string) =>
+    isTauriRuntime()
+      ? { edges: await invoke<AstEdge[]>("file_edges", { path }) }
+      : requestJson<{ edges: AstEdge[] }>(`/api/index/edges?path=${encodeURIComponent(path)}`),
+
   searchSymbols: async (q: string) =>
     isTauriRuntime()
       ? { symbols: await invoke<IndexedSymbol[]>("search_symbols", { query: q, limit: 30 }) }
@@ -323,6 +365,11 @@ export const api = {
     isTauriRuntime()
       ? { message: await invoke<string>("git_pull") }
       : requestJson<{ message: string }>("/api/git/pull", { method: "POST" }),
+
+  gitCommits: async () =>
+    isTauriRuntime()
+      ? { commits: await invoke<GitCommitSummary[]>("git_recent_commits") }
+      : requestJson<{ commits: GitCommitSummary[] }>("/api/git/commits"),
 
   gitCommit: async (message: string, target_branch?: string, push = false) =>
     isTauriRuntime()
@@ -447,6 +494,14 @@ export const api = {
       ? { history: await invoke<ChatMessage[]>("chat_history") }
       : requestJson<{ history: ChatMessage[] }>("/api/agent/history"),
 
+  clearChatHistory: async () => {
+    if (isTauriRuntime()) {
+      await invoke("clear_chat_history");
+      return { ok: true };
+    }
+    return requestJson<{ ok: boolean }>("/api/agent/clear", { method: "POST" });
+  },
+
   rollback: async () =>
     isTauriRuntime()
       ? { reverted_path: await invoke<string | null>("rollback_snapshot") }
@@ -493,6 +548,11 @@ export const api = {
           method: "POST",
           body: JSON.stringify({ filename }),
         }),
+
+  runtimeCapabilities: async () =>
+    isTauriRuntime()
+      ? { capabilities: await invoke<RuntimeCapabilities>("runtime_capabilities") }
+      : requestJson<{ capabilities: RuntimeCapabilities }>("/api/runtime/capabilities"),
 
   toolchains: async () =>
     isTauriRuntime()

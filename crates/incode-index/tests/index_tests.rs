@@ -49,7 +49,7 @@ async fn sqlite_index_store_indexes_ram_vfs_incrementally() {
             "src/auth.rs".into(),
             Some("h1".into()),
             64,
-            Some("pub fn verify_token(tok: &str) -> bool { !tok.is_empty() }\n".into()),
+            Some("use crate::crypto;\npub fn verify_token(tok: &str) -> bool { !tok.is_empty() }\n".into()),
         ),
         (
             "src/main.rs".into(),
@@ -81,4 +81,8 @@ async fn sqlite_index_store_indexes_ram_vfs_incrementally() {
     // Hybrid semantic search finds verify_token via natural-language concepts
     let hybrid = store.search_hybrid("check auth tok", 5).unwrap();
     assert!(hybrid.iter().any(|s| s.name == "verify_token"));
+
+    let edges = store.edges_for_file("src/auth.rs").unwrap();
+    assert!(!edges.is_empty());
+    assert!(edges[0].target_specifier.contains("crate::crypto"));
 }

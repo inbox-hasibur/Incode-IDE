@@ -1,7 +1,7 @@
 # Incode IDE — System Architecture
 
-> **Status:** Initial Architecture Specification (Greenfield)  
-> **Target Platforms:** Android (Primary, ARM64) · iOS (Secondary, Core + Remote Execution)  
+> **Status:** Core Engine & Desktop/Web Shell Implemented (`23` integration tests) · Mobile Native NDK Spikes Pending  
+> **Target Platforms:** Android (Primary, ARM64) · iOS (Secondary, Core + Remote SSH Execution) · Desktop / Mobile Web (Bridge Dev Mode)  
 > **Core Principle:** Decouple the swappable AI "brain" from a native Rust + C/C++ engine that owns files, Git state, AST indexing, context memory, and tool execution.
 
 ---
@@ -24,32 +24,32 @@ Incode IDE is a **mobile-first, native-speed Agentic IDE** designed to bring des
 
 ```mermaid
 flowchart TD
-    UI["Mobile UI Shell: Tauri 2.0 WebView - CodeMirror 6, xterm.js, Agent Chat"]
-    Bridge["Tauri IPC + Mobile Lifecycle Bridge: Foreground Service, Keystore, Biometrics"]
-    Core["incode-core: Rust Orchestrator, VFS, Agent ReAct Loop, Context Capsule"]
+    UI["Mobile & Desktop UI: CodeMirror 6, xterm.js, Agent Chat (ui/)"]
+    Bridge["Tauri 2.0 IPC (src-tauri/) & Axum HTTP/WS Bridge (incode-bridge)"]
+    Core["incode-core: VfsProvider, AgentSession (ReAct + Cancel), Context Capsule"]
 
     subgraph Providers["AI Brain Layer - incode-providers"]
-        Gemini["Gemini Free API - Default"]
+        Gemini["Gemini Free API (Default + 429 Backoff)"]
         OpenRouter["OpenRouter / OpenAI-Compatible APIs"]
-        CLI["CLI Agent Adapter - stdin/stdout pipe"]
-        Llama["llama.cpp Engine - C/C++ NEON, Vulkan, Metal"]
+        CLI["CLI Subprocess Adapter - stdin/stdout JSON"]
+        Llama["llama.cpp Engine - GGUF Manager + GBNF / C++ Bridge"]
     end
 
     subgraph StorageGit["Git & Virtual Filesystem - incode-git"]
-        DirectGH["Direct GitHub Mode: reqwest + Git Data API in RAM"]
-        LocalGit["Local Mode: libgit2 via git2 crate"]
+        DirectGH["Direct GitHub Mode: reqwest + Git Data API in RAM + OAuth Device"]
+        LocalGit["Local Mode: C libgit2 (git2) Clone / Pull / Commit / Push"]
     end
 
     subgraph Knowledge["Knowledge Base - incode-index"]
-        TreeSitter["Tree-sitter C Parsers: Fast ARM64 AST"]
-        SqliteVec["SQLite + sqlite-vec C: Symbols, Graph, Embeddings"]
-        AgentCtx[".agent-context/: architecture.md, Diff Summary, Task Ledger"]
+        TreeSitter["Tree-sitter C Parsers: Rust, TS/TSX/JS, Python, C"]
+        SqliteVec["C SQLite: Symbols, Dependency Edges, 128-dim Hybrid RRF Vectors"]
+        AgentCtx[".agent-context/: architecture.md, session_ledger.md, chat_history.json"]
     end
 
     subgraph Runtime["Execution Sandbox - incode-runtime"]
-        PRoot["Android PRoot C + ARM64 Toolchain: clang, rustc, python, node"]
-        PTY["Rust PTY <-> xterm.js"]
-        RemoteSSH["Remote / SSH Runner - iOS & Heavy Builds"]
+        PRoot["Android PRoot Bootstrap & ARM64 Toolchain Manager"]
+        PTY["portable-pty (ConPTY / openpty) <-> xterm.js"]
+        RemoteSSH["Remote SSH Executor - OpenSSH BatchMode (iOS + Offload)"]
     end
 
     UI <--> Bridge
@@ -249,21 +249,26 @@ Desktop IDEs fail on phones due to hover-dependent menus, narrow viewports, and 
 
 ---
 
-## 8. Proposed Monorepo Structure
+## 8. Workspace Repository Structure
 
 ```text
 Incode-IDE/
 ├── docs/
-│   ├── architecture.md          # This document
-│   └── backlog.md               # Phased engineering backlog & spikes
+│   ├── about-project.md         # Problem, solutions, and non-technical / technical guide
+│   ├── architecture.md          # System architecture, OS constraints, and security model
+│   ├── backlog.md               # Progress overview, spikes (SPIKE-01..03), and milestones (INC-101..604)
+│   ├── changelog.md             # Chronological feature and bugfix log
+│   └── codebase-map.md          # Exact file tree, API/Tauri tables, and debugging playbook
 ├── crates/
-│   ├── incode-core/             # VFS, Context Capsule, .agent-context/, Agent loop
-│   ├── incode-providers/        # ModelProvider trait (Gemini, OpenRouter, CLI, llama.cpp)
-│   ├── incode-git/              # GitHub REST/GraphQL RAM mode + libgit2 local mode
-│   ├── incode-index/            # Tree-sitter C parsers + SQLite + sqlite-vec
-│   ├── incode-runtime/          # Rust PTY, Android PRoot launcher, SSH remote runner
-│   └── incode-ffi/              # Cross-platform ABI / Tauri command bindings
-├── native/                      # C/C++ build glue (CMake/NDK for llama.cpp, sqlite-vec, PRoot)
-├── src-tauri/                   # Tauri 2.0 Mobile host shell & Android/iOS plugins
-└── ui/                          # TypeScript + CodeMirror 6 + xterm.js mobile web UI
+│   ├── incode-core/             # VFS, diffs, Context Capsule, .agent-context/, ReAct agent + cancel
+│   ├── incode-providers/        # ModelProvider trait (Gemini + backoff, OpenRouter, CLI, llama.cpp/GGUF)
+│   ├── incode-git/              # GitHub REST RAM mode, OAuth Device Flow, and C libgit2 local mode
+│   ├── incode-index/            # Tree-sitter C parsers + SQLite symbols, dependency edges & hybrid RRF
+│   ├── incode-runtime/          # Shell runner, portable-pty OS PTY, PRoot bootstrap, Remote SSH runner
+│   └── incode-bridge/           # AppEngine facade, ConfigVault (config/vault), and Axum HTTP/WS server
+├── native/
+│   ├── android/                 # Kotlin templates: IncodeAgentService.kt & IncodeVaultPlugin.kt
+│   └── cpp/                     # CMake + C ABI bridge for native llama.cpp ARM64 NEON / Vulkan linking
+├── src-tauri/                   # Tauri 2.0 shell exposing 58 #[tauri::command] IPC handlers + icons
+└── ui/                          # Monochrome Antigravity TypeScript + CodeMirror 6 + xterm.js UI
 ```

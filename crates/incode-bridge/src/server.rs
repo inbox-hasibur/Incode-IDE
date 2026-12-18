@@ -173,6 +173,7 @@ pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
         .route("/api/files/read", get(read_file))
         .route("/api/files/write", post(write_file))
         .route("/api/files/delete", post(delete_file))
+        .route("/api/files/revert", post(revert_file))
         .route("/api/files/search", get(search_text))
         .route("/api/files/dirty", get(dirty_changes))
         .route("/api/files/diff", get(dirty_diff))
@@ -180,6 +181,7 @@ pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
         .route("/api/index/symbols", get(search_symbols))
         .route("/api/index/hybrid", get(search_hybrid))
         .route("/api/index/file-symbols", get(file_symbols))
+        .route("/api/index/edges", get(file_edges))
         .route("/api/context", get(get_context))
         .route("/api/git/status", get(git_status))
         .route("/api/git/diff", get(git_diff))
@@ -200,6 +202,7 @@ pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
         .route("/api/models/gguf/installed", get(gguf_installed))
         .route("/api/models/gguf/download", post(gguf_download))
         .route("/api/models/gguf/delete", post(gguf_delete))
+        .route("/api/runtime/capabilities", get(runtime_capabilities))
         .route("/api/runtime/toolchains", get(toolchains))
         .route("/api/runtime/toolchains/installed", get(toolchains_installed))
         .route("/api/runtime/toolchains/install", post(toolchain_install))
@@ -209,6 +212,7 @@ pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
         .route("/api/agent/prompt", post(run_prompt))
         .route("/api/agent/cancel", post(cancel_agent))
         .route("/api/agent/history", get(chat_history))
+        .route("/api/agent/clear", post(clear_chat_history))
         .route("/api/agent/pending-patches", get(pending_patches))
         .route("/api/agent/apply-patch", post(apply_patch))
         .route("/api/agent/reject-patch", post(reject_patch))
@@ -293,6 +297,15 @@ async fn delete_file(
     Ok(Json(json!({ "ok": true })))
 }
 
+async fn revert_file(
+    State(eng): State<AppEngine>,
+    Json(req): Json<PathQuery>,
+) -> ApiResult<serde_json::Value> {
+    let content = eng.revert_file(&req.path).await?;
+    let symbols = eng.file_symbols(&req.path).await.unwrap_or_default();
+    Ok(Json(json!({ "path": req.path, "content": content, "symbols": symbols })))
+}
+
 async fn search_text(
     State(eng): State<AppEngine>,
     Query(q): Query<SearchQuery>,
@@ -341,6 +354,14 @@ async fn file_symbols(
 ) -> ApiResult<serde_json::Value> {
     let symbols = eng.file_symbols(&q.path).await?;
     Ok(Json(json!({ "symbols": symbols })))
+}
+
+async fn file_edges(
+    State(eng): State<AppEngine>,
+    Query(q): Query<PathQuery>,
+) -> ApiResult<serde_json::Value> {
+    let edges = eng.file_edges(&q.path).await?;
+    Ok(Json(json!({ "edges": edges })))
 }
 
 async fn get_context(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
@@ -478,6 +499,10 @@ async fn toolchains(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value
     Ok(Json(json!({ "toolchains": eng.toolchains() })))
 }
 
+async fn runtime_capabilities(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    Ok(Json(json!({ "capabilities": eng.runtime_capabilities() })))
+}
+
 async fn toolchains_installed(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
     let installed = eng.toolchain_installed()?;
     Ok(Json(json!({ "installed": installed })))
@@ -542,6 +567,11 @@ async fn cancel_agent(State(eng): State<AppEngine>) -> ApiResult<serde_json::Val
 async fn chat_history(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
     let history = eng.chat_history().await?;
     Ok(Json(json!({ "history": history })))
+}
+
+async fn clear_chat_history(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    eng.clear_chat_history().await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 async fn pending_patches(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {

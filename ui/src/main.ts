@@ -96,6 +96,7 @@ class IncodeApp {
             <div class="row" style="padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface);">
               <button id="ctx-btn" class="btn small">.agent-context</button>
               <button id="rollback-btn" class="btn small">Undo Edit</button>
+              <button id="clear-chat-btn" class="btn small">Clear</button>
               <select id="policy-select" style="width:auto; padding:4px 8px; font-size:12px;">
                 <option value="auto_apply_edits">Auto-Apply Edits</option>
                 <option value="propose_diffs">Review Diffs</option>
@@ -132,6 +133,7 @@ class IncodeApp {
                 <select id="symbol-jump" style="width: 140px; padding: 4px 6px; font-size: 12px;">
                   <option value="">Symbols...</option>
                 </select>
+                <button id="revert-file-btn" class="btn small">Revert</button>
                 <button id="save-file-btn" class="btn small primary">Save</button>
               </div>
             </div>
@@ -212,6 +214,7 @@ class IncodeApp {
                   <button id="refresh-git-btn" class="btn">Refresh</button>
                 </div>
                 <pre id="git-diff-preview" class="diff-box" style="margin-top:8px; max-height: 220px;">No diff loaded.</pre>
+                <div id="git-commits-list" class="col" style="margin-top:8px;"></div>
               </div>
             </div>
           </section>
@@ -278,6 +281,12 @@ class IncodeApp {
     });
 
     document.getElementById("ctx-btn")!.onclick = () => this.openContextModal();
+    document.getElementById("clear-chat-btn")!.onclick = async () => {
+      if (!confirm("Clear current chat history? (.agent-context/architecture.md is preserved)")) return;
+      await api.clearChatHistory();
+      const feed = document.getElementById("chat-feed")!;
+      feed.innerHTML = `<div class="chat-msg system-note">Chat history cleared. Project knowledge base preserved.</div>`;
+    };
     document.getElementById("rollback-btn")!.onclick = async () => {
       const res = await api.rollback();
       this.appendChat(
@@ -295,6 +304,21 @@ class IncodeApp {
       await api.setPolicy(val);
     };
 
+    document.getElementById("revert-file-btn")!.onclick = async () => {
+      if (!this.activeFilePath) return;
+      if (!confirm(`Revert unsaved/dirty edits on ${this.activeFilePath}?`)) return;
+      try {
+        const res = await api.revertFile(this.activeFilePath);
+        this.activeFileDirty = false;
+        this.currentSymbols = res.symbols;
+        this.initEditor(res.content, this.activeFilePath);
+        this.updateEditorLabel();
+        this.renderSymbolSelect();
+        await this.refreshFiles();
+      } catch (err) {
+        alert((err as Error).message);
+      }
+    };
     document.getElementById("save-file-btn")!.onclick = () => this.saveActiveFile();
     document.getElementById("symbol-jump")!.onchange = (e) => {
       const line = Number((e.target as HTMLSelectElement).value);
@@ -734,12 +758,13 @@ class IncodeApp {
   private async openFile(path: string, line?: number) {
     try {
       const res = await api.readFile(path);
+      const edgesRes = await api.fileEdges(path).catch(() => ({ edges: [] }));
       this.activeFilePath = path;
       this.activeFileDirty = false;
       this.currentSymbols = res.symbols;
       this.initEditor(res.content, path);
       this.updateEditorLabel();
-      this.renderSymbolSelect();
+      this.renderSymbolSelect(edgesRes.edges.length);
       this.switchTab("code");
       if (line) this.jumpToLine(line);
     } catch (err) {
@@ -747,9 +772,10 @@ class IncodeApp {
     }
   }
 
-  private renderSymbolSelect() {
+  private renderSymbolSelect(depCount = 0) {
     const sel = document.getElementById("symbol-jump") as HTMLSelectElement;
-    sel.innerHTML = `<option value="">Symbols (${this.currentSymbols.length})</option>`;
+    const depSuffix = depCount > 0 ? ` · ${depCount} deps` : "";
+    sel.innerHTML = `<option value="">Symbols (${this.currentSymbols.length}${depSuffix})</option>`;
     for (const s of this.currentSymbols) {
       const opt = document.createElement("option");
       opt.value = String(s.start_line);
@@ -817,10 +843,11 @@ class IncodeApp {
   private async refreshGit() {
     if (!this.workspace) return;
     try {
-      const [statusRes, diffRes, branchRes] = await Promise.all([
+      const [statusRes, diffRes, branchRes, commitsRes] = await Promise.all([
         api.gitStatus(),
         api.gitDiff(),
         api.gitBranches().catch(() => ({ branches: [] })),
+        api.gitCommits().catch(() => ({ commits: [] })),
       ]);
       const branchSel = document.getElementById("branch-select") as HTMLSelectElement;
       branchSel.innerHTML = branchRes.branches.length
@@ -843,6 +870,17 @@ class IncodeApp {
         : `<span style="font-size:12px; color:var(--muted);">Working tree clean.</span>`;
       document.getElementById("git-diff-preview")!.textContent =
         diffRes.diff || "No uncommitted diffs.";
+      const commitsEl = document.getElementById("git-commits-list")!;
+      commitsEl.innerHTML = commitsRes.commits.length
+        ? `<div style="font-size:11px; color:var(--muted); text-transform:uppercase;">Recent Commits</div>` +
+          commitsRes.commits
+            .slice(0, 8)
+            .map(
+              (c) =>
+                `<div class="list-item"><span style="overflow:hidden;text-overflow:ellipsis;"><b>${this.escapeHtml(c.sha)}</b> ${this.escapeHtml(c.summary)}</span><span class="badge">${this.escapeHtml(c.author)}</span></div>`
+            )
+            .join("")
+        : "";
     } catch {
       // ignore if no workspace
     }
@@ -1128,16 +1166,34 @@ class IncodeApp {
 
   private async openRuntimeInfoModal() {
     const body = this.openModal("Runtime, Remote SSH & Offline Models");
-    const [tc, tcInst, gguf, inst, ssh] = await Promise.all([
+    const [capsRes, tc, tcInst, gguf, inst, ssh] = await Promise.all([
+      api.runtimeCapabilities(),
       api.toolchains(),
       api.toolchainInstalled(),
       api.ggufCatalog(),
       api.ggufInstalled(),
       api.listSshTargets(),
     ]);
+    const caps = capsRes.capabilities;
+    const capBadge = (label: string, ok: boolean) =>
+      `<span class="badge ${ok ? "" : "dirty"}">${label}: ${ok ? "yes" : "no"}</span>`;
     const instIds = new Set(tcInst.installed.map((i) => i.id));
 
     body.innerHTML = `
+      <div class="card">
+        <h3>Host / Device Capabilities (${this.escapeHtml(caps.os)}/${this.escapeHtml(caps.arch)})</h3>
+        <div class="row" style="flex-wrap:wrap; gap:6px;">
+          ${capBadge("git", caps.has_git)}
+          ${capBadge("ssh", caps.has_ssh)}
+          ${capBadge("proot", caps.has_proot)}
+          ${capBadge("python", caps.has_python)}
+          ${capBadge("node", caps.has_node)}
+          ${capBadge("clang", caps.has_clang)}
+          ${capBadge("rustc", caps.has_rustc)}
+          ${capBadge("llama-server", caps.has_llama_server)}
+        </div>
+      </div>
+
       <div class="card">
         <h3>Execution Backend (Local Shell / Remote SSH)</h3>
         <div class="col">
@@ -1178,7 +1234,7 @@ class IncodeApp {
                   ${
                     instIds.has(t.id)
                       ? `<button class="btn small rm-pack" data-id="${this.escapeHtml(t.id)}">Remove</button>`
-                      : ""
+                      : `<button class="btn small inst-pack" data-id="${this.escapeHtml(t.id)}">Install</button>`
                   }
                 </div>
               </div>`
@@ -1234,6 +1290,20 @@ class IncodeApp {
       btn.onclick = async () => {
         await api.toolchainRemove(btn.dataset.id!);
         await this.openRuntimeInfoModal();
+      };
+    });
+    body.querySelectorAll<HTMLButtonElement>(".inst-pack").forEach((btn) => {
+      btn.onclick = async () => {
+        const packId = btn.dataset.id!;
+        const url = prompt(`Enter tar.gz archive URL for ${packId}:`);
+        if (!url?.trim()) return;
+        const sha = prompt("Optional expected SHA-256 hex (leave empty to skip):") || undefined;
+        try {
+          await api.toolchainInstall(packId, url.trim(), sha);
+          await this.openRuntimeInfoModal();
+        } catch (err) {
+          alert((err as Error).message);
+        }
       };
     });
 
