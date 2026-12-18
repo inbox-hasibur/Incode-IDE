@@ -5,60 +5,145 @@ import { TerminalConnection, api, showcaseBasePrefix } from "../api";
 export const TERMINAL_PANE_HTML = `
   <section id="pane-terminal" class="tab-pane">
     <div class="term-tabs">
-      <div class="row" style="gap:6px;">
-        <span class="term-tab-label">Terminal</span>
-        <button class="key-btn" data-term="ls&#13;">ls</button>
-        <button class="key-btn" data-term="git status&#13;">git status</button>
-        <button class="key-btn" data-term="&#x03;">Ctrl+C</button>
-        <button class="key-btn" data-term="&#x09;">Tab</button>
+      <div class="row" style="gap:0;">
+        <button class="term-tab-btn active" data-termtab="shell">Terminal</button>
+        <button class="term-tab-btn" data-termtab="output">Output</button>
+        <button class="term-tab-btn" data-termtab="diff">Git Diff</button>
       </div>
       <div class="row" style="gap:4px;">
-        <button id="connect-term-btn" class="btn small">Connect PTY</button>
-        <button id="runtime-info-btn" class="btn small">Runtime</button>
+        <button id="term-connect-group" class="btn small" style="padding:2px 8px;font-size:11px;">Attach PTY</button>
+        <button id="term-clear-btn" class="btn small" style="padding:2px 7px;font-size:11px;" title="Clear Console">Clear</button>
+        <button id="runtime-info-btn" class="btn small" style="padding:2px 8px;font-size:11px;">Runtime</button>
+        <button id="term-close-btn" class="icon-btn" title="Hide Panel" style="width:22px;height:22px;">
+          <svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
       </div>
     </div>
-    <div id="web-term-notice" class="card" style="display:none; margin:10px 12px;">
-      <h3>Browser Web Mode — Terminal Notice</h3>
-      <div style="font-size:12px; color:var(--muted); line-height:1.5; margin-bottom:8px;">
-        Native PTY shells, local <code>libgit2</code> clones, Android <code>PRoot</code> compilers, and on-device <code>llama.cpp</code> execution require the Desktop or Android Incode IDE app.
+
+    <div id="term-view-shell" class="term-panel-view active">
+      <div id="web-shell-wrap" class="term-panel-view" style="display:none;">
+        <div class="web-shell-banner">
+          <span>Browser console active &middot; Native OS PTY &amp; compilers require Desktop/Android app.</span>
+          <a id="web-term-dl-link" href="/landing.html#downloads" class="btn small">Download App</a>
+        </div>
+        <div class="web-shell">
+          <div id="web-shell-out" class="web-shell-out"></div>
+          <div class="web-shell-prompt">
+            <span>incode-web $</span>
+            <input id="web-shell-input" placeholder="Type help, ls, cat README.md, status, diff, git log, clear..." autocomplete="off" spellcheck="false" />
+          </div>
+        </div>
       </div>
-      <a id="web-term-dl-link" href="/#downloads" class="btn small primary" style="display:inline-block; text-decoration:none;">Download Native App</a>
+      <div id="native-pty-wrap" class="term-panel-view active">
+        <div id="term-host" class="term-host"></div>
+      </div>
     </div>
-    <div id="term-host" class="term-host"></div>
+
+    <div id="term-view-output" class="term-panel-view">
+      <pre id="term-output-log" class="term-output-pre">Incode IDE ready.\n</pre>
+    </div>
+
+    <div id="term-view-diff" class="term-panel-view">
+      <pre id="term-diff-log" class="term-output-pre">No uncommitted changes.</pre>
+    </div>
   </section>
 `;
 
+export interface TerminalCallbacks {
+  onOpenRuntimeModal: () => void;
+  onOpenFile?: (path: string) => Promise<void>;
+  onToggleCollapse?: () => void;
+}
+
 /**
- * Manages the monochrome xterm.js terminal, FitAddon geometry sync, and Tauri/WebSocket PTY lifecycle.
+ * Antigravity-style bottom panel: Terminal (real OS PTY on native/bridge, interactive safe console on Web),
+ * Output log stream, and live Git Diff view.
  */
 export class TerminalController {
   private terminal: Terminal | null = null;
   private fitAddon: FitAddon | null = null;
   private termConn: TerminalConnection | null = null;
+  private webMode = false;
+  private activePanel: "shell" | "output" | "diff" = "shell";
+  private callbacks: TerminalCallbacks | null = null;
 
-  bindControls(onOpenRuntimeModal: () => void) {
-    document.getElementById("connect-term-btn")!.onclick = () => void this.connect();
-    document.querySelectorAll<HTMLButtonElement>("[data-term]").forEach((btn) => {
-      btn.addEventListener("pointerdown", (e) => e.preventDefault());
-      btn.onclick = () => this.termConn?.send(btn.dataset.term ?? "");
+  bindControls(callbacks: TerminalCallbacks) {
+    this.callbacks = callbacks;
+
+    document.querySelectorAll<HTMLButtonElement>("[data-termtab]").forEach((btn) => {
+      btn.onclick = () => this.switchPanelTab(btn.dataset.termtab as "shell" | "output" | "diff");
     });
-    document.getElementById("runtime-info-btn")!.onclick = () => onOpenRuntimeModal();
+
+    document.getElementById("term-connect-group")!.onclick = () => {
+      if (this.webMode) {
+        location.href = `${showcaseBasePrefix()}/landing.html#downloads`;
+      } else {
+        void this.connect();
+      }
+    };
+    document.getElementById("term-clear-btn")!.onclick = () => this.clearActive();
+    document.getElementById("runtime-info-btn")!.onclick = () => callbacks.onOpenRuntimeModal();
+    document.getElementById("term-close-btn")!.onclick = () => callbacks.onToggleCollapse?.();
+
+    const webInput = document.getElementById("web-shell-input") as HTMLInputElement;
+    webInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const cmd = webInput.value.trim();
+        webInput.value = "";
+        void this.runWebCommand(cmd);
+      }
+    });
   }
 
   enableWebModeBanner() {
-    const notice = document.getElementById("web-term-notice");
+    this.webMode = true;
+    const webWrap = document.getElementById("web-shell-wrap");
+    const nativeWrap = document.getElementById("native-pty-wrap");
     const dlLink = document.getElementById("web-term-dl-link") as HTMLAnchorElement | null;
-    const connectBtn = document.getElementById("connect-term-btn") as HTMLButtonElement | null;
-    if (notice) notice.style.display = "block";
-    if (dlLink) dlLink.href = `${showcaseBasePrefix()}/#downloads`;
+    const connectBtn = document.getElementById("term-connect-group") as HTMLButtonElement | null;
+
+    if (nativeWrap) {
+      nativeWrap.classList.remove("active");
+      nativeWrap.style.display = "none";
+    }
+    if (webWrap) {
+      webWrap.style.display = "flex";
+      webWrap.classList.add("active");
+    }
+    if (dlLink) dlLink.href = `${showcaseBasePrefix()}/landing.html#downloads`;
     if (connectBtn) {
-      connectBtn.disabled = true;
-      connectBtn.textContent = "Native App Required";
+      connectBtn.textContent = "Get Desktop/APK";
+      connectBtn.title = "Native OS PTY shells require the Desktop or Android app";
+    }
+
+    const out = document.getElementById("web-shell-out");
+    if (out && !out.textContent?.trim()) {
+      this.appendWebLine("Incode Web Console v0.1 — type 'help' for commands (ls, cat, open, status, diff, git log, clear).");
+    }
+  }
+
+  appendOutput(line: string) {
+    const pre = document.getElementById("term-output-log");
+    if (!pre) return;
+    const ts = new Date().toLocaleTimeString([], { hour12: false });
+    pre.textContent = `${pre.textContent ?? ""}[${ts}] ${line}\n`;
+    pre.scrollTop = pre.scrollHeight;
+  }
+
+  async refreshDiffPanel() {
+    const pre = document.getElementById("term-diff-log");
+    if (!pre) return;
+    try {
+      const { diff } = await api.gitDiff();
+      pre.textContent = diff || "Working tree clean — no uncommitted diffs.";
+    } catch {
+      pre.textContent = "Open a repository to view git diffs.";
     }
   }
 
   ensureMounted() {
-    if (this.terminal) return;
+    if (this.webMode || this.terminal) return;
     const host = document.getElementById("term-host");
     if (!host) return;
     this.terminal = new Terminal({
@@ -75,19 +160,20 @@ export class TerminalController {
     this.terminal.loadAddon(this.fitAddon);
     this.terminal.open(host);
     this.fitAddon.fit();
-    this.terminal.writeln("Incode PTY ready. Tap 'Connect PTY' to attach shell.");
+    this.terminal.writeln("Incode PTY ready. Click 'Attach PTY' to start shell.");
     this.terminal.onData((data) => {
       this.termConn?.send(data);
     });
   }
 
   syncFit(isActiveTab: boolean) {
-    if (!isActiveTab || !this.terminal || !this.fitAddon) return;
+    if (this.webMode || !isActiveTab || !this.terminal || !this.fitAddon) return;
     this.fitAddon.fit();
     this.termConn?.resize(this.terminal.cols, this.terminal.rows);
   }
 
   async connect() {
+    if (this.webMode) return;
     this.ensureMounted();
     this.termConn?.close();
     this.termConn = await api.connectTerminal(
@@ -99,5 +185,101 @@ export class TerminalController {
 
   dispose() {
     this.termConn?.close();
+  }
+
+  private switchPanelTab(tab: "shell" | "output" | "diff") {
+    this.activePanel = tab;
+    document.querySelectorAll<HTMLButtonElement>("[data-termtab]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.termtab === tab);
+    });
+    document.getElementById("term-view-shell")?.classList.toggle("active", tab === "shell");
+    document.getElementById("term-view-output")?.classList.toggle("active", tab === "output");
+    document.getElementById("term-view-diff")?.classList.toggle("active", tab === "diff");
+    if (tab === "diff") void this.refreshDiffPanel();
+    if (tab === "shell") this.syncFit(true);
+  }
+
+  private clearActive() {
+    if (this.activePanel === "output") {
+      const pre = document.getElementById("term-output-log");
+      if (pre) pre.textContent = "";
+    } else if (this.activePanel === "shell") {
+      if (this.webMode) {
+        const out = document.getElementById("web-shell-out");
+        if (out) out.textContent = "";
+      } else {
+        this.terminal?.clear();
+      }
+    }
+  }
+
+  private appendWebLine(text: string) {
+    const out = document.getElementById("web-shell-out");
+    if (!out) return;
+    out.textContent = `${out.textContent ?? ""}${text}\n`;
+    out.scrollTop = out.scrollHeight;
+  }
+
+  private async runWebCommand(raw: string) {
+    if (!raw) return;
+    this.appendWebLine(`incode-web $ ${raw}`);
+    const [cmd, ...rest] = raw.split(/\s+/);
+    const arg = rest.join(" ");
+
+    try {
+      if (cmd === "clear") {
+        const out = document.getElementById("web-shell-out");
+        if (out) out.textContent = "";
+      } else if (cmd === "help") {
+        this.appendWebLine(
+          "Commands: help, ls, cat <path>, open <path>, status, diff, git log, pwd, date, whoami, clear"
+        );
+      } else if (cmd === "pwd") {
+        const { workspace } = await api.getWorkspace();
+        this.appendWebLine(workspace ? `/${workspace.name}` : "/");
+      } else if (cmd === "whoami") {
+        this.appendWebLine("incode-web (browser sandbox)");
+      } else if (cmd === "date") {
+        this.appendWebLine(new Date().toString());
+      } else if (cmd === "ls") {
+        const { files } = await api.listFiles();
+        if (!files.length) this.appendWebLine("(no files — open a repo in Git or click Open Folder)");
+        else this.appendWebLine(files.slice(0, 60).map((f) => f.path).join("  "));
+      } else if (cmd === "cat") {
+        if (!arg) return this.appendWebLine("Usage: cat <relative-path>");
+        const res = await api.readFile(arg);
+        this.appendWebLine(res.content.slice(0, 4000));
+      } else if (cmd === "open") {
+        if (!arg) return this.appendWebLine("Usage: open <relative-path>");
+        await this.callbacks?.onOpenFile?.(arg);
+        this.appendWebLine(`Opened ${arg}`);
+      } else if (cmd === "status") {
+        const { entries } = await api.gitStatus();
+        this.appendWebLine(
+          entries.length ? entries.map((e) => `${e.status}\t${e.path}`).join("\n") : "Working tree clean."
+        );
+      } else if (cmd === "diff") {
+        const { diff } = await api.gitDiff();
+        this.appendWebLine(diff || "No uncommitted diffs.");
+      } else if (cmd === "git" && rest[0] === "log") {
+        const { commits } = await api.gitCommits();
+        this.appendWebLine(
+          commits.length
+            ? commits.slice(0, 8).map((c) => `${c.short_sha}  ${c.message} (${c.author})`).join("\n")
+            : "No commits found."
+        );
+      } else if (cmd === "git" && rest[0] === "status") {
+        const { entries } = await api.gitStatus();
+        this.appendWebLine(
+          entries.length ? entries.map((e) => `${e.status}\t${e.path}`).join("\n") : "Working tree clean."
+        );
+      } else {
+        this.appendWebLine(
+          `Command '${cmd}' requires a native OS PTY (available in Incode IDE Desktop/Android app). Type 'help'.`
+        );
+      }
+    } catch (err) {
+      this.appendWebLine(`error: ${(err as Error).message}`);
+    }
   }
 }

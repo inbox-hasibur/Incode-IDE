@@ -176,7 +176,7 @@
 - [x] **INC-706** (`P0`, `incode-bridge` / `ui`) **Android WebView Process-Death & Keyboard Hardening**
   - Persisted `WorkspaceViewState` (`active_file_path`, `OpenBufferSnapshot`) in `ConfigVault` with Direct GitHub `RamVfs` overlay hydration and `localStorage` draft snapshots; set `autocorrect="off"`, `autocapitalize="off"`, `spellcheck="false"` on CodeMirror 6 and pinned `.accessory-bar` above soft keyboards via `window.visualViewport`.
 - [x] **INC-707** (`P1`, `ui`) **Modular Frontend Refactor**
-  - Extracted monolithic `ui/src/main.ts` (`498` lines) into focused `ui/src/modules/{editorModule,gitModule,modalsModule,terminalModule}.ts`.
+  - Extracted monolithic `ui/src/main.ts` into focused `ui/src/modules/{editorModule,gitModule,modalsModule,terminalModule}.ts` with a 5-zone Antigravity desktop shell, Activity Bar, Explorer Welcome/Outline, and interactive Web Console.
 
 ---
 

@@ -31,7 +31,31 @@ export const CODE_PANE_HTML = `
       <button id="find-next-btn" class="btn small">Next</button>
       <button id="find-close-btn" class="btn small">x</button>
     </div>
-    <div id="cm-host" class="cm-host"></div>
+    <div class="editor-stage">
+      <div id="editor-welcome" class="editor-welcome">
+        <svg class="welcome-mark" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+          <defs><mask id="wel-cut"><rect width="128" height="128" fill="white"/><circle cx="47.03" cy="47.03" r="10" fill="black"/></mask></defs>
+          <rect x="4" y="4" width="120" height="120" rx="28" fill="#141416" stroke="#2a2a2d" stroke-width="3"/>
+          <circle cx="64" cy="64" r="24" stroke="#d4d4d8" stroke-width="11" mask="url(#wel-cut)"/>
+          <circle cx="47.03" cy="47.03" r="4.95" fill="#d4d4d8"/>
+        </svg>
+        <h2 class="welcome-title">Incode IDE</h2>
+        <p class="welcome-sub">Zero-storage GitHub RAM mode, local folders, and swappable AI brains.</p>
+        <div class="welcome-actions">
+          <button id="wel-open-repo" class="btn primary">Open GitHub Repo</button>
+          <button id="wel-open-folder" class="btn">Open Local Folder</button>
+          <button id="wel-new-file" class="btn">New File</button>
+          <button id="wel-keys" class="btn">Configure Keys</button>
+        </div>
+        <div class="welcome-hints">
+          <span>New File</span><span><span class="kbd">Ctrl+N</span></span>
+          <span>Find in File</span><span><span class="kbd">Ctrl+F</span></span>
+          <span>Save File</span><span><span class="kbd">Ctrl+S</span></span>
+          <span>Send Agent Prompt</span><span><span class="kbd">Ctrl+Enter</span></span>
+        </div>
+      </div>
+      <div id="cm-host" class="cm-host"></div>
+    </div>
     <div class="accessory-bar" id="accessory-bar">
       <button class="key-btn" data-ins="  ">Tab</button>
       <button class="key-btn" data-ins="{}">{}</button>
@@ -73,6 +97,8 @@ interface StoredViewSnapshot {
 export interface EditorCallbacks {
   refreshFiles: () => Promise<void>;
   switchToCodeTab: () => void;
+  onSymbolsChanged?: (symbols: AstSymbol[]) => void;
+  onWelcomeAction?: (action: "repo" | "folder" | "new" | "keys") => void;
 }
 
 /**
@@ -194,6 +220,10 @@ export class EditorController {
   bindControls() {
     document.getElementById("revert-file-btn")!.onclick = () => void this.revertActiveFile();
     document.getElementById("save-file-btn")!.onclick = () => void this.saveActiveFile();
+    document.getElementById("wel-open-repo")?.addEventListener("click", () => this.callbacks.onWelcomeAction?.("repo"));
+    document.getElementById("wel-open-folder")?.addEventListener("click", () => this.callbacks.onWelcomeAction?.("folder"));
+    document.getElementById("wel-new-file")?.addEventListener("click", () => this.callbacks.onWelcomeAction?.("new"));
+    document.getElementById("wel-keys")?.addEventListener("click", () => this.callbacks.onWelcomeAction?.("keys"));
     document.getElementById("find-toggle-btn")!.onclick = () => this.toggleFindBar(true);
     document.getElementById("find-close-btn")!.onclick = () => this.toggleFindBar(false);
     document.getElementById("find-input")!.oninput = () => this.runFindInFile(0);
@@ -516,6 +546,8 @@ export class EditorController {
     el.textContent = this.activeFilePath
       ? `${this.activeFilePath}${this.activeFileDirty ? " *" : ""}`
       : "No file open";
+    const welcome = document.getElementById("editor-welcome");
+    if (welcome) welcome.classList.toggle("hidden", this.activeFilePath !== null);
   }
 
   private renderSymbolSelect(depCount = 0) {
@@ -528,6 +560,7 @@ export class EditorController {
       opt.textContent = `${s.kind} ${s.name} :${s.start_line}`;
       sel.appendChild(opt);
     }
+    this.callbacks.onSymbolsChanged?.(this.currentSymbols);
   }
 
   private toggleFindBar(open: boolean) {
@@ -576,7 +609,7 @@ export class EditorController {
     });
   }
 
-  private jumpToLine(lineNumber: number, shouldFocus = true) {
+  jumpToLine(lineNumber: number, shouldFocus = true) {
     if (!this.editorView) return;
     const clamped = Math.min(Math.max(1, lineNumber), this.editorView.state.doc.lines);
     const line = this.editorView.state.doc.line(clamped);
