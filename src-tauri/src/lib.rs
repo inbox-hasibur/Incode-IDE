@@ -7,7 +7,7 @@ use incode_git::{
     DeviceFlowStart, GitBranchInfo, GitCommitSummary, GitStatusEntry, OAuthPollResult,
 };
 use incode_index::{AstEdge, AstSymbol, IndexStats, IndexedSymbol};
-use incode_providers::{BrainProfile, GgufModelSpec, InstalledGgufModel};
+use incode_providers::{BrainProfile, GgufModelSpec, InstalledGgufModel, LlamaServerStatus};
 use incode_runtime::{
     InstalledToolchain, RemoteSshTarget, RuntimeCapabilities, ToolchainPack,
 };
@@ -33,6 +33,17 @@ async fn workspace_info(state: State<'_, TauriAppState>) -> Result<Option<Worksp
 #[tauri::command]
 async fn recent_workspaces(state: State<'_, TauriAppState>) -> Result<Vec<RecentWorkspace>, String> {
     Ok(state.engine.recent_workspaces())
+}
+
+#[tauri::command]
+async fn restore_last_workspace(
+    state: State<'_, TauriAppState>,
+) -> Result<Option<WorkspaceInfo>, String> {
+    state
+        .engine
+        .restore_last_workspace()
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -397,6 +408,34 @@ async fn gguf_delete(state: State<'_, TauriAppState>, filename: String) -> Resul
 }
 
 #[tauri::command]
+async fn llama_status(state: State<'_, TauriAppState>) -> Result<LlamaServerStatus, String> {
+    Ok(state.engine.llama_status())
+}
+
+#[tauri::command]
+async fn llama_start(
+    state: State<'_, TauriAppState>,
+    filename: String,
+    port: Option<u16>,
+    ctx_size: Option<usize>,
+) -> Result<LlamaServerStatus, String> {
+    state
+        .engine
+        .llama_start(&filename, port.unwrap_or(8080), ctx_size.unwrap_or(16_384))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn llama_stop(state: State<'_, TauriAppState>) -> Result<bool, String> {
+    state
+        .engine
+        .llama_stop()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn toolchains(state: State<'_, TauriAppState>) -> Result<Vec<ToolchainPack>, String> {
     Ok(state.engine.toolchains())
 }
@@ -650,6 +689,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             workspace_info,
             recent_workspaces,
+            restore_last_workspace,
             open_local_workspace,
             open_github_repo,
             upgrade_direct_to_local,
@@ -694,6 +734,9 @@ pub fn run() {
             gguf_installed,
             gguf_download,
             gguf_delete,
+            llama_status,
+            llama_start,
+            llama_stop,
             runtime_capabilities,
             toolchains,
             toolchain_installed,

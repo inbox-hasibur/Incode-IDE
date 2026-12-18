@@ -141,6 +141,7 @@ async fn bridge_api_opens_local_workspace_indexes_and_swaps_brains() {
     assert_eq!(status_resp.status(), StatusCode::OK);
 
     let caps_resp = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri("/api/runtime/capabilities")
@@ -150,4 +151,33 @@ async fn bridge_api_opens_local_workspace_indexes_and_swaps_brains() {
         .await
         .unwrap();
     assert_eq!(caps_resp.status(), StatusCode::OK);
+
+    let llama_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/models/llama/status")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(llama_resp.status(), StatusCode::OK);
+
+    let restore_resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/workspace/restore-last")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(restore_resp.status(), StatusCode::OK);
+    let r_bytes = axum::body::to_bytes(restore_resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let r_parsed: Value = serde_json::from_slice(&r_bytes).unwrap();
+    assert!(r_parsed["workspace"]["name"].is_string());
 }

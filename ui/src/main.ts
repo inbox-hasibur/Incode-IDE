@@ -36,6 +36,14 @@ interface SpeechRecLike {
   stop: () => void;
 }
 
+interface OpenBuffer {
+  path: string;
+  content: string;
+  dirty: boolean;
+  symbols: AstSymbol[];
+  depCount: number;
+}
+
 class IncodeApp {
   private activeTab: TabId = "agent";
   private workspace: WorkspaceInfo | null = null;
@@ -45,6 +53,8 @@ class IncodeApp {
   private activeFilePath: string | null = null;
   private activeFileDirty = false;
   private currentSymbols: AstSymbol[] = [];
+  private openBuffers: Map<string, OpenBuffer> = new Map();
+  private findMatchIndex = 0;
   private editorView: EditorView | null = null;
   private terminal: Terminal | null = null;
   private fitAddon: FitAddon | null = null;
@@ -61,6 +71,13 @@ class IncodeApp {
       this.unsubAgent?.();
       this.termConn?.close();
     });
+    const [{ workspace }, { recent }] = await Promise.all([
+      api.getWorkspace(),
+      api.recentWorkspaces().catch(() => ({ recent: [] })),
+    ]);
+    if (!workspace && recent[0]?.mode === "local_storage") {
+      await api.restoreLastWorkspace().catch(() => null);
+    }
     await this.refreshAll();
   }
 
@@ -134,9 +151,18 @@ class IncodeApp {
                 <select id="symbol-jump" style="width: 140px; padding: 4px 6px; font-size: 12px;">
                   <option value="">Symbols...</option>
                 </select>
+                <button id="find-toggle-btn" class="btn small">Find</button>
                 <button id="revert-file-btn" class="btn small">Revert</button>
                 <button id="save-file-btn" class="btn small primary">Save</button>
               </div>
+            </div>
+            <div id="editor-tabs" class="editor-tabs" style="display:none;"></div>
+            <div id="editor-find-bar" class="find-bar">
+              <input id="find-input" placeholder="Find in file..." style="padding:5px 8px; font-size:12px;" />
+              <span id="find-count" style="font-size:11px; color:var(--muted); white-space:nowrap;">0/0</span>
+              <button id="find-prev-btn" class="btn small">Prev</button>
+              <button id="find-next-btn" class="btn small">Next</button>
+              <button id="find-close-btn" class="btn small">x</button>
             </div>
             <div id="cm-host" class="cm-host"></div>
             <div class="accessory-bar" id="accessory-bar">
@@ -312,15 +338,27 @@ class IncodeApp {
         const res = await api.revertFile(this.activeFilePath);
         this.activeFileDirty = false;
         this.currentSymbols = res.symbols;
+        const buf = this.openBuffers.get(this.activeFilePath);
+        if (buf) {
+          buf.content = res.content;
+          buf.dirty = false;
+          buf.symbols = res.symbols;
+        }
         this.initEditor(res.content, this.activeFilePath);
         this.updateEditorLabel();
-        this.renderSymbolSelect();
+        this.renderEditorTabs();
+        this.renderSymbolSelect(buf?.depCount ?? 0);
         await this.refreshFiles();
       } catch (err) {
         alert((err as Error).message);
       }
     };
     document.getElementById("save-file-btn")!.onclick = () => this.saveActiveFile();
+    document.getElementById("find-toggle-btn")!.onclick = () => this.toggleFindBar(true);
+    document.getElementById("find-close-btn")!.onclick = () => this.toggleFindBar(false);
+    document.getElementById("find-input")!.oninput = () => this.runFindInFile(0);
+    document.getElementById("find-prev-btn")!.onclick = () => this.runFindInFile(-1);
+    document.getElementById("find-next-btn")!.onclick = () => this.runFindInFile(1);
     document.getElementById("symbol-jump")!.onchange = (e) => {
       const line = Number((e.target as HTMLSelectElement).value);
       if (line > 0) this.jumpToLine(line);
@@ -524,14 +562,29 @@ class IncodeApp {
               return true;
             },
           },
+          {
+            key: "Mod-f",
+            run: () => {
+              this.toggleFindBar(true);
+              return true;
+            },
+          },
         ]),
         monochromeTheme,
         monochromeSyntax,
         ...(langExt ? [langExt] : []),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged && this.activeFilePath && !this.activeFileDirty) {
-            this.activeFileDirty = true;
-            this.updateEditorLabel();
+          if (u.docChanged && this.activeFilePath) {
+            const buf = this.openBuffers.get(this.activeFilePath);
+            if (buf) {
+              buf.content = u.state.doc.toString();
+              buf.dirty = true;
+            }
+            if (!this.activeFileDirty) {
+              this.activeFileDirty = true;
+              this.updateEditorLabel();
+              this.renderEditorTabs();
+            }
           }
         }),
       ],
@@ -745,27 +798,147 @@ class IncodeApp {
         e.stopPropagation();
         if (!confirm(`Delete ${file.path}?`)) return;
         await api.deleteFile(file.path);
+        this.openBuffers.delete(file.path);
         if (this.activeFilePath === file.path) {
           this.activeFilePath = null;
+          this.activeFileDirty = false;
           this.initEditor("");
           this.updateEditorLabel();
         }
+        this.renderEditorTabs();
         await this.refreshFiles();
       };
       list.appendChild(item);
     }
   }
 
+  private syncActiveBufferToCache() {
+    if (!this.activeFilePath || !this.editorView) return;
+    const existing = this.openBuffers.get(this.activeFilePath);
+    if (existing) {
+      existing.content = this.editorView.state.doc.toString();
+      existing.dirty = this.activeFileDirty;
+      existing.symbols = this.currentSymbols;
+    }
+  }
+
+  private renderEditorTabs() {
+    const strip = document.getElementById("editor-tabs")!;
+    if (this.openBuffers.size === 0) {
+      strip.style.display = "none";
+      strip.innerHTML = "";
+      return;
+    }
+    strip.style.display = "flex";
+    strip.innerHTML = "";
+    for (const buf of this.openBuffers.values()) {
+      const chip = document.createElement("div");
+      chip.className = `tab-chip ${buf.path === this.activeFilePath ? "active" : ""}`;
+      const base = buf.path.split("/").pop() ?? buf.path;
+      chip.innerHTML = `<span class="tab-label" title="${this.escapeHtml(buf.path)}">${this.escapeHtml(base)}${buf.dirty ? " *" : ""}</span><button class="tab-close" title="Close tab">x</button>`;
+      chip.querySelector<HTMLElement>(".tab-label")!.onclick = () => this.openFile(buf.path);
+      chip.querySelector<HTMLButtonElement>(".tab-close")!.onclick = (e) => {
+        e.stopPropagation();
+        this.closeTab(buf.path);
+      };
+      strip.appendChild(chip);
+    }
+  }
+
+  private closeTab(path: string) {
+    const buf = this.openBuffers.get(path);
+    if (buf?.dirty && !confirm(`Discard unsaved changes in ${path}?`)) return;
+    this.openBuffers.delete(path);
+    if (this.activeFilePath === path) {
+      const next = this.openBuffers.values().next().value as OpenBuffer | undefined;
+      if (next) {
+        this.activeFilePath = next.path;
+        this.activeFileDirty = next.dirty;
+        this.currentSymbols = next.symbols;
+        this.initEditor(next.content, next.path);
+        this.updateEditorLabel();
+        this.renderSymbolSelect(next.depCount);
+      } else {
+        this.activeFilePath = null;
+        this.activeFileDirty = false;
+        this.currentSymbols = [];
+        this.initEditor("");
+        this.updateEditorLabel();
+        this.renderSymbolSelect(0);
+      }
+    }
+    this.renderEditorTabs();
+  }
+
+  private toggleFindBar(open: boolean) {
+    const bar = document.getElementById("editor-find-bar")!;
+    bar.classList.toggle("open", open);
+    if (open) {
+      const input = document.getElementById("find-input") as HTMLInputElement;
+      input.focus();
+      input.select();
+      this.runFindInFile(0);
+    } else {
+      this.editorView?.focus();
+    }
+  }
+
+  private runFindInFile(step: number) {
+    if (!this.editorView) return;
+    const query = (document.getElementById("find-input") as HTMLInputElement).value;
+    const countEl = document.getElementById("find-count")!;
+    if (!query) {
+      countEl.textContent = "0/0";
+      return;
+    }
+    const text = this.editorView.state.doc.toString().toLowerCase();
+    const needle = query.toLowerCase();
+    const hits: number[] = [];
+    let pos = 0;
+    while (pos <= text.length) {
+      const idx = text.indexOf(needle, pos);
+      if (idx === -1) break;
+      hits.push(idx);
+      pos = idx + Math.max(1, needle.length);
+    }
+    if (!hits.length) {
+      countEl.textContent = "0/0";
+      return;
+    }
+    if (step === 0) this.findMatchIndex = 0;
+    else this.findMatchIndex = (this.findMatchIndex + step + hits.length) % hits.length;
+    const from = hits[this.findMatchIndex];
+    const to = from + query.length;
+    countEl.textContent = `${this.findMatchIndex + 1}/${hits.length}`;
+    this.editorView.dispatch({
+      selection: { anchor: from, head: to },
+      effects: EditorView.scrollIntoView(from, { y: "center" }),
+    });
+  }
+
   private async openFile(path: string, line?: number) {
     try {
-      const res = await api.readFile(path);
-      const edgesRes = await api.fileEdges(path).catch(() => ({ edges: [] }));
+      this.syncActiveBufferToCache();
+      let buf = this.openBuffers.get(path);
+      if (!buf) {
+        const res = await api.readFile(path);
+        const edgesRes = await api.fileEdges(path).catch(() => ({ edges: [] }));
+        buf = {
+          path,
+          content: res.content,
+          dirty: false,
+          symbols: res.symbols,
+          depCount: edgesRes.edges.length,
+        };
+        this.openBuffers.set(path, buf);
+      }
       this.activeFilePath = path;
-      this.activeFileDirty = false;
-      this.currentSymbols = res.symbols;
-      this.initEditor(res.content, path);
+      this.activeFileDirty = buf.dirty;
+      this.currentSymbols = buf.symbols;
+      this.initEditor(buf.content, path);
       this.updateEditorLabel();
-      this.renderSymbolSelect(edgesRes.edges.length);
+      this.renderEditorTabs();
+      this.renderSymbolSelect(buf.depCount);
       this.switchTab("code");
       if (line) this.jumpToLine(line);
     } catch (err) {
@@ -802,9 +975,26 @@ class IncodeApp {
     const res = await api.writeFile(this.activeFilePath, text);
     this.activeFileDirty = false;
     this.currentSymbols = res.symbols;
+    const buf = this.openBuffers.get(this.activeFilePath);
+    if (buf) {
+      buf.content = text;
+      buf.dirty = false;
+      buf.symbols = res.symbols;
+    }
     this.updateEditorLabel();
-    this.renderSymbolSelect();
+    this.renderEditorTabs();
+    this.renderSymbolSelect(buf?.depCount ?? 0);
     await this.refreshFiles();
+  }
+
+  private resetBuffers() {
+    this.openBuffers.clear();
+    this.activeFilePath = null;
+    this.activeFileDirty = false;
+    this.currentSymbols = [];
+    this.initEditor("");
+    this.updateEditorLabel();
+    this.renderEditorTabs();
   }
 
   private async handleOpenGitHub() {
@@ -822,6 +1012,7 @@ class IncodeApp {
         shallow: true,
       });
       this.workspace = res.workspace;
+      this.resetBuffers();
       await this.refreshAll();
       this.switchTab("files");
     } catch (err) {
@@ -834,6 +1025,7 @@ class IncodeApp {
     if (!path) return;
     try {
       this.workspace = (await api.openLocal(path)).workspace;
+      this.resetBuffers();
       await this.refreshAll();
       this.switchTab("files");
     } catch (err) {
@@ -923,7 +1115,17 @@ class IncodeApp {
       if (this.activeFilePath) {
         const refreshed = await api.readFile(this.activeFilePath);
         if (this.editorView && refreshed.content !== this.editorView.state.doc.toString()) {
+          this.activeFileDirty = false;
+          this.currentSymbols = refreshed.symbols;
+          const buf = this.openBuffers.get(this.activeFilePath);
+          if (buf) {
+            buf.content = refreshed.content;
+            buf.dirty = false;
+            buf.symbols = refreshed.symbols;
+          }
           this.initEditor(refreshed.content, this.activeFilePath);
+          this.updateEditorLabel();
+          this.renderEditorTabs();
         }
       }
       await this.refreshFiles();
@@ -1175,14 +1377,16 @@ class IncodeApp {
 
   private async openRuntimeInfoModal() {
     const body = this.openModal("Runtime, Remote SSH & Offline Models");
-    const [capsRes, tc, tcInst, gguf, inst, ssh] = await Promise.all([
+    const [capsRes, tc, tcInst, gguf, inst, llamaRes, ssh] = await Promise.all([
       api.runtimeCapabilities(),
       api.toolchains(),
       api.toolchainInstalled(),
       api.ggufCatalog(),
       api.ggufInstalled(),
+      api.llamaStatus(),
       api.listSshTargets(),
     ]);
+    const llamaSt = llamaRes.status;
     const caps = capsRes.capabilities;
     const capBadge = (label: string, ok: boolean) =>
       `<span class="badge ${ok ? "" : "dirty"}">${label}: ${ok ? "yes" : "no"}</span>`;
@@ -1252,14 +1456,22 @@ class IncodeApp {
       </div>
 
       <div class="card">
-        <h3>Installed Local GGUF Models</h3>
+        <h3>Installed Local GGUF Models &amp; llama-server</h3>
+        <div class="list-item" style="margin-bottom:8px;">
+          <span>llama-server: ${llamaSt.running ? `Running (${this.escapeHtml(llamaSt.model_filename ?? "")} :${llamaSt.port})` : "Stopped"}</span>
+          ${
+            llamaSt.running
+              ? `<button id="llama-stop-btn" class="btn small">Stop Server</button>`
+              : `<span class="badge">${llamaSt.binary_found ? "Ready" : "Binary Missing"}</span>`
+          }
+        </div>
         <div id="gguf-installed-list" class="col">
           ${
             inst.installed.length
               ? inst.installed
                   .map(
                     (m) =>
-                      `<div class="list-item"><span>${this.escapeHtml(m.filename)}</span><button class="btn small del-gguf" data-file="${this.escapeHtml(m.filename)}">Delete</button></div>`
+                      `<div class="list-item"><span style="overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(m.filename)}</span><div class="row" style="gap:6px;"><button class="btn small primary start-llama" data-file="${this.escapeHtml(m.filename)}">Run</button><button class="btn small del-gguf" data-file="${this.escapeHtml(m.filename)}">Delete</button></div></div>`
                   )
                   .join("")
               : `<span style="font-size:12px;color:var(--muted);">No local GGUF models downloaded.</span>`
@@ -1316,6 +1528,21 @@ class IncodeApp {
       };
     });
 
+    document.getElementById("llama-stop-btn")?.addEventListener("click", async () => {
+      await api.llamaStop();
+      await this.openRuntimeInfoModal();
+    });
+    body.querySelectorAll<HTMLButtonElement>(".start-llama").forEach((btn) => {
+      btn.onclick = async () => {
+        try {
+          await api.llamaStart(btn.dataset.file!);
+          await this.refreshAll();
+          await this.openRuntimeInfoModal();
+        } catch (err) {
+          alert((err as Error).message);
+        }
+      };
+    });
     body.querySelectorAll<HTMLButtonElement>(".del-gguf").forEach((btn) => {
       btn.onclick = async () => {
         await api.ggufDelete(btn.dataset.file!);

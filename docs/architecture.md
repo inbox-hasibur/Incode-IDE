@@ -1,6 +1,6 @@
 # Incode IDE — System Architecture
 
-> **Status:** Core Engine & Desktop/Web Shell Implemented (`23` integration tests) · Mobile Native NDK Spikes Pending  
+> **Status:** Core Engine & Desktop/Web Shell Implemented (`24` integration tests) · Mobile Native NDK Spikes Pending  
 > **Target Platforms:** Android (Primary, ARM64) · iOS (Secondary, Core + Remote SSH Execution) · Desktop / Mobile Web (Bridge Dev Mode)  
 > **Core Principle:** Decouple the swappable AI "brain" from a native Rust + C/C++ engine that owns files, Git state, AST indexing, context memory, and tool execution.
 
@@ -269,6 +269,6 @@ Incode-IDE/
 ├── native/
 │   ├── android/                 # Kotlin templates: IncodeAgentService.kt & IncodeVaultPlugin.kt
 │   └── cpp/                     # CMake + C ABI bridge for native llama.cpp ARM64 NEON / Vulkan linking
-├── src-tauri/                   # Tauri 2.0 shell exposing 58 #[tauri::command] IPC handlers + icons
+├── src-tauri/                   # Tauri 2.0 shell exposing 62 #[tauri::command] IPC handlers + icons
 └── ui/                          # Monochrome Antigravity TypeScript + CodeMirror 6 + xterm.js UI
 ```

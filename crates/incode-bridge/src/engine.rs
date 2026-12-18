@@ -12,7 +12,8 @@ use incode_git::{
 };
 use incode_index::{AstEdge, AstSymbol, IndexStats, IndexStore, IndexedSymbol};
 use incode_providers::{
-    BrainProfile, GgufModelManager, GgufModelSpec, InstalledGgufModel, ProviderRegistry,
+    BrainProfile, GgufModelManager, GgufModelSpec, InstalledGgufModel, LlamaServerManager,
+    LlamaServerStatus, ProviderRegistry,
 };
 use incode_runtime::{
     InstalledToolchain, LocalShellExecutor, PRootBootstrapManager, PRootConfig, RemoteSshExecutor,
@@ -65,6 +66,7 @@ pub struct AppEngine {
     pub providers: Arc<RwLock<ProviderRegistry>>,
     pub github_token: Arc<RwLock<Option<String>>>,
     pub terminal_mgr: TerminalSessionManager,
+    pub llama_mgr: LlamaServerManager,
     pub event_tx: broadcast::Sender<AgentEvent>,
 }
 
@@ -107,6 +109,7 @@ impl AppEngine {
             providers: Arc::new(RwLock::new(providers)),
             github_token: Arc::new(RwLock::new(github_token)),
             terminal_mgr: TerminalSessionManager::new(),
+            llama_mgr: LlamaServerManager::new(),
             event_tx,
         }
     }
@@ -422,6 +425,42 @@ impl AppEngine {
 
     pub fn recent_workspaces(&self) -> Vec<RecentWorkspace> {
         self.vault.load_config().recent_workspaces
+    }
+
+    /// Reopens the most recent workspace cleanly (local path if present, else GitHub mode).
+    pub async fn restore_last_workspace(&self) -> Result<Option<WorkspaceInfo>> {
+        let Some(last) = self.recent_workspaces().into_iter().next() else {
+            return Ok(None);
+        };
+        if last.mode == RepoMode::LocalStorage
+            && let Some(local) = &last.local_path
+            && PathBuf::from(local).exists()
+        {
+            let repo_ref = match (last.owner, last.repo, last.branch) {
+                (Some(owner), Some(repo), Some(branch)) => {
+                    Some(GitHubRepoRef { owner, repo, branch })
+                }
+                _ => None,
+            };
+            return Ok(Some(
+                self.open_local_workspace(PathBuf::from(local), repo_ref)
+                    .await?,
+            ));
+        }
+        if let (Some(owner), Some(repo)) = (last.owner, last.repo) {
+            let info = match last.mode {
+                RepoMode::DirectGitHub => {
+                    self.open_github_direct(&owner, &repo, last.branch.as_deref())
+                        .await?
+                }
+                RepoMode::LocalStorage => {
+                    self.open_github_local_clone(&owner, &repo, last.branch.as_deref(), true)
+                        .await?
+                }
+            };
+            return Ok(Some(info));
+        }
+        Ok(None)
     }
 
     fn record_recent_workspace(&self, info: &WorkspaceInfo) {
@@ -928,6 +967,51 @@ impl AppEngine {
 
     pub fn gguf_delete(&self, filename: &str) -> Result<bool> {
         GgufModelManager::new(self.data_dir.join("models"))?.delete_model(filename)
+    }
+
+    pub fn llama_status(&self) -> LlamaServerStatus {
+        self.llama_mgr.status()
+    }
+
+    pub async fn llama_start(
+        &self,
+        filename: &str,
+        port: u16,
+        ctx_size: usize,
+    ) -> Result<LlamaServerStatus> {
+        let mgr = GgufModelManager::new(self.data_dir.join("models"))?;
+        let path = mgr.resolve_model_path(filename)?;
+        let st = self.llama_mgr.start(&path, filename, port, ctx_size).await?;
+
+        let mut profile = {
+            let reg = self.providers.read().await;
+            reg.profiles
+                .iter()
+                .find(|p| p.id == "local-llamacpp")
+                .cloned()
+                .unwrap_or(BrainProfile {
+                    id: "local-llamacpp".into(),
+                    display_name: format!("On-Device llama.cpp ({filename})"),
+                    kind: incode_providers::ProviderKind::LocalLlamaCpp,
+                    model: filename.to_string(),
+                    base_url: st.base_url.clone(),
+                    command: None,
+                    args: Vec::new(),
+                    context_window: ctx_size.max(4096),
+                    is_free_or_offline: true,
+                })
+        };
+        profile.model = filename.to_string();
+        profile.display_name = format!("On-Device llama.cpp ({filename})");
+        profile.base_url = st.base_url.clone();
+        profile.context_window = ctx_size.max(4096);
+        self.upsert_brain(profile).await;
+        let _ = self.select_brain("local-llamacpp").await;
+        Ok(st)
+    }
+
+    pub async fn llama_stop(&self) -> Result<bool> {
+        self.llama_mgr.stop().await
     }
 
     pub async fn run_agent_prompt(

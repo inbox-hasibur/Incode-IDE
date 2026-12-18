@@ -237,3 +237,55 @@ async fn gemini_retries_after_429_rate_limit() {
     assert_eq!(text, "Recovered!");
     assert_eq!(hits.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn local_llama_provider_parses_fallback_tools_over_sse() {
+    use incode_providers::{LlamaServerManager, LocalLlamaProvider};
+
+    let mgr = LlamaServerManager::new();
+    assert!(!mgr.status().running);
+
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(|| async {
+            let chunk = "Let me check.\n<tool_call>{\"name\":\"git_status\",\"arguments\":{}}</tool_call>";
+            let sse = format!(
+                "data: {{\"choices\":[{{\"delta\":{{\"content\":{}}}}}]}}\n\ndata: [DONE]\n\n",
+                serde_json::to_string(chunk).unwrap()
+            );
+            Response::builder()
+                .header("content-type", "text/event-stream")
+                .body(Body::from(sse))
+                .unwrap()
+        }),
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let llama = LocalLlamaProvider::via_local_server(
+        "qwen2.5-coder-1.5b.gguf",
+        format!("http://{addr}/v1"),
+        16_384,
+    );
+    let req = CompletionRequest {
+        system_prompt: "sys".into(),
+        messages: vec![ChatMessage::user("status")],
+        tools: canonical_tools(false),
+        max_tokens: None,
+        temperature: None,
+    };
+    let (tx, mut rx) = mpsc::channel(16);
+    llama.stream_completion(req, tx).await.unwrap();
+    let mut calls = Vec::new();
+    while let Some(ev) = rx.recv().await {
+        if let ModelStreamEvent::ToolCall(tc) = ev {
+            calls.push(tc);
+        }
+    }
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].name, "git_status");
+}

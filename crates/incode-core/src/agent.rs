@@ -139,10 +139,13 @@ pub trait AgentModel: Send + Sync {
     ) -> Result<()>;
 }
 
-/// Read-only AST symbol search hook implemented by `incode-index`.
+/// Read-only AST symbol & dependency lookup hook implemented by `incode-index`.
 #[async_trait]
 pub trait SymbolLookup: Send + Sync {
     async fn search_symbols(&self, query: &str, limit: usize) -> Result<Vec<String>>;
+    async fn file_dependencies(&self, _path: &str) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
 }
 
 /// Terminal execution hook implemented by `incode-runtime`.
@@ -304,6 +307,25 @@ pub fn canonical_tools(include_terminal: bool) -> Vec<ToolDefinition> {
                     "limit": { "type": "integer", "default": 25 }
                 },
                 "required": ["query"]
+            }),
+        },
+        ToolDefinition {
+            name: "file_dependencies".into(),
+            description: "List imports, use statements, and #include dependency edges for a file.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" }
+                },
+                "required": ["path"]
+            }),
+        },
+        ToolDefinition {
+            name: "git_status".into(),
+            description: "List uncommitted or dirty files in the workspace.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {}
             }),
         },
         ToolDefinition {
@@ -832,6 +854,30 @@ impl AgentSession {
                     Ok("No matching AST symbols found.".into())
                 } else {
                     Ok(hits.join("\n"))
+                }
+            }
+            "file_dependencies" => {
+                let path = arg_str(&tc.arguments, "path")?;
+                let Some(lookup) = &self.symbol_lookup else {
+                    return Ok("AST index not initialized for this workspace.".into());
+                };
+                let deps = lookup.file_dependencies(path).await?;
+                if deps.is_empty() {
+                    Ok(format!("No extracted dependency edges for `{path}`."))
+                } else {
+                    Ok(deps.join("\n"))
+                }
+            }
+            "git_status" => {
+                let dirty = self.vfs.dirty_changes().await?;
+                if dirty.is_empty() {
+                    Ok("Working tree is clean.".into())
+                } else {
+                    Ok(dirty
+                        .into_iter()
+                        .map(|d| format!("[{:?}] {}", d.kind, d.path))
+                        .collect::<Vec<_>>()
+                        .join("\n"))
                 }
             }
             "apply_diff" => {

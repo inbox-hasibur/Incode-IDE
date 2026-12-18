@@ -285,6 +285,63 @@ button.btn.small {
   color: var(--muted);
 }
 
+.editor-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.tab-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tab-chip.active {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tab-close {
+  border: none;
+  background: transparent;
+  color: var(--subtle);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 12px;
+}
+
+.tab-close:hover {
+  color: var(--text);
+}
+
+.find-bar {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.find-bar.open {
+  display: flex;
+}
+
 .cm-host {
   flex: 1;
   min-height: 0;

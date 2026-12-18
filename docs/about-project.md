@@ -36,11 +36,11 @@ Think of Incode IDE like a smart workshop divided into two parts:
 +-------------------------------------------------------------------------+
 | Mobile UI Shell (ui/ - TypeScript, Vite, CodeMirror 6, xterm.js)        |
 |   Monochrome Charcoal UI · Responsive 5-Tab Mobile / 3-Column Desktop   |
-|   Top Bar: [Repo Mode Pill] [Brain Swap Pill] [Keys & Status Badges]    |
-|   Features: Agent (Stop/Voice/Diffs), Code (Revert/Symbols), Files, Git |
+|   Top Bar: [Repo Pill] [Ctx % Pill] [Brain Swap Pill] [Keys & Status]   |
+|   Features: Agent (Stop/Clear/Diffs), Code (Tabs/Find/Revert), Git/Term |
 +------------------------------------+------------------------------------+
                                      |
-          58 Tauri 2.0 IPC Commands  |   Axum HTTP + WebSocket Bridge
+          62 Tauri 2.0 IPC Commands  |   Axum HTTP + WebSocket Bridge
           (src-tauri/src/lib.rs)     |   (crates/incode-bridge)
                                      v
 +-------------------------------------------------------------------------+

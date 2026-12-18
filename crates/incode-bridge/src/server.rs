@@ -144,6 +144,23 @@ pub struct GgufDeleteReq {
 }
 
 #[derive(Deserialize)]
+pub struct LlamaStartReq {
+    pub filename: String,
+    #[serde(default = "default_llama_port")]
+    pub port: u16,
+    #[serde(default = "default_llama_ctx")]
+    pub ctx_size: usize,
+}
+
+fn default_llama_port() -> u16 {
+    8080
+}
+
+fn default_llama_ctx() -> usize {
+    16_384
+}
+
+#[derive(Deserialize)]
 pub struct ToolchainInstallReq {
     pub pack_id: String,
     pub url: String,
@@ -166,6 +183,7 @@ pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
         .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
         .route("/api/workspace", get(get_workspace))
         .route("/api/workspace/recent", get(recent_workspaces))
+        .route("/api/workspace/restore-last", post(restore_last_workspace))
         .route("/api/workspace/open-local", post(open_local))
         .route("/api/workspace/open-github", post(open_github))
         .route("/api/workspace/upgrade-local", post(upgrade_local))
@@ -202,6 +220,9 @@ pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
         .route("/api/models/gguf/installed", get(gguf_installed))
         .route("/api/models/gguf/download", post(gguf_download))
         .route("/api/models/gguf/delete", post(gguf_delete))
+        .route("/api/models/llama/status", get(llama_status))
+        .route("/api/models/llama/start", post(llama_start))
+        .route("/api/models/llama/stop", post(llama_stop))
         .route("/api/runtime/capabilities", get(runtime_capabilities))
         .route("/api/runtime/toolchains", get(toolchains))
         .route("/api/runtime/toolchains/installed", get(toolchains_installed))
@@ -236,6 +257,11 @@ async fn get_workspace(State(eng): State<AppEngine>) -> ApiResult<serde_json::Va
 
 async fn recent_workspaces(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
     Ok(Json(json!({ "recent": eng.recent_workspaces() })))
+}
+
+async fn restore_last_workspace(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let info = eng.restore_last_workspace().await?;
+    Ok(Json(json!({ "workspace": info })))
 }
 
 async fn open_local(
@@ -493,6 +519,23 @@ async fn gguf_delete(
 ) -> ApiResult<serde_json::Value> {
     let deleted = eng.gguf_delete(&req.filename)?;
     Ok(Json(json!({ "deleted": deleted })))
+}
+
+async fn llama_status(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    Ok(Json(json!({ "status": eng.llama_status() })))
+}
+
+async fn llama_start(
+    State(eng): State<AppEngine>,
+    Json(req): Json<LlamaStartReq>,
+) -> ApiResult<serde_json::Value> {
+    let status = eng.llama_start(&req.filename, req.port, req.ctx_size).await?;
+    Ok(Json(json!({ "status": status })))
+}
+
+async fn llama_stop(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let stopped = eng.llama_stop().await?;
+    Ok(Json(json!({ "stopped": stopped })))
 }
 
 async fn toolchains(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {

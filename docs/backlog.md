@@ -1,6 +1,6 @@
 # Incode IDE — Engineering Backlog
 
-> **Reference:** [architecture.md](./architecture.md) · **Last Synced:** 2026-12-18 (`58` Tauri commands · `23` integration tests)  
+> **Reference:** [architecture.md](./architecture.md) · **Last Synced:** 2026-12-18 (`62` Tauri commands · `24` integration tests)  
 > **Priorities:** `P0` = MVP Blocker · `P1` = Core Experience · `P2` = Enhancement / Polish  
 > **Status Legend:** `[ ]` Planned · `[~]` In Progress · `[x]` Done
 
@@ -14,7 +14,7 @@
 | **Milestone 3 — Local Storage (`libgit2`) & Git UX** | 3 | 1 | 0 | Host `libgit2` clone/pull/commit/push/commits UI complete |
 | **Milestone 4 — Execution (`PRoot` + PTY + SSH)** | 4 | 2 | 0 | Real OS PTY, Remote SSH, PRoot manager, Android Kotlin templates |
 | **Milestone 5 — Offline AI (`llama.cpp`) & Vectors** | 2 | 2 | 0 | GGUF manager, GBNF tools, RRF vectors, `native/cpp/` CMake ready |
-| **Milestone 6 — Guardrails & CI/CD** | 4 | 0 | 0 | Approvals, Rollback, Voice, 23 integration tests, GitHub CI |
+| **Milestone 6 — Guardrails & CI/CD** | 4 | 0 | 0 | Approvals, Rollback, Voice, 24 integration tests, GitHub CI |
 
 ---
 
@@ -42,11 +42,11 @@
 
 ### Workspace & App Shell
 - [~] **INC-101** (`P0`, `repo`) **Initialize Cargo Workspace & Tauri 2.0 Mobile Project**
-  - Created 6 workspace crates (`incode-core`, `incode-providers`, `incode-git`, `incode-index`, `incode-runtime`, `incode-bridge`), `src-tauri/` (`58` commands), `native/` templates, and `ui/`. *(Host workspace + Tauri shell verified; `cargo tauri android init` pending local SDK.)*
+  - Created 6 workspace crates (`incode-core`, `incode-providers`, `incode-git`, `incode-index`, `incode-runtime`, `incode-bridge`), `src-tauri/` (`62` commands), `native/` templates, and `ui/`, plus startup `restore_last_workspace` support. *(Host workspace + Tauri shell check verified; `cargo tauri android init` pending local SDK.)*
 - [x] **INC-102** (`P0`, `ui`) **Responsive Mobile IDE Shell & Navigation**
-  - Monochrome Antigravity theme (`#141416`, `#1b1b1e`, `#f4f4f5`) with bottom tab bar (**Agent**, **Code**, **Files**, **Git**, **Term**), 3-column desktop/tablet split (`@media (min-width: 960px)`), topbar repo/mode/brain pills + live `#ctx-pill` context usage percentage, and 1-tap Recent Repositories.
+  - Monochrome Antigravity theme (`#141416`, `#1b1b1e`, `#f4f4f5`) with bottom tab bar (**Agent**, **Code**, **Files**, **Git**, **Term**), 3-column desktop/tablet split (`@media (min-width: 960px)`), topbar repo/mode/brain pills + live `#ctx-pill` context usage percentage, multi-tab Open Buffers preserving edits, and 1-tap Recent Repositories.
 - [x] **INC-103** (`P0`, `ui`) **CodeMirror 6 Touch Editor & Keyboard Accessory Bar**
-  - Monochrome syntax highlighting (`@lezer/highlight`), `Mod-s` save & `Ctrl/Cmd+Enter` agent shortcuts, `Revert` discard button, AST symbol + dependency count dropdown, and pinned touch accessory bar (`Tab`, `{}`, `()`, `[]`, `=>`, `;`, `/`, `Undo`, `Redo`).
+  - Monochrome syntax highlighting (`@lezer/highlight`), `Mod-s` save, `Mod-f` / `Find` monochrome search bar, `Ctrl/Cmd+Enter` agent shortcuts, `Revert` discard button, AST symbol + dependency count dropdown, and pinned touch accessory bar (`Tab`, `{}`, `()`, `[]`, `=>`, `;`, `/`, `Undo`, `Redo`).
 
 ### Virtual Filesystem & Direct GitHub Mode
 - [x] **INC-104** (`P0`, `incode-core`) **Unified `VfsProvider` Trait & Dirty Buffer Overlay**
@@ -74,7 +74,7 @@
 
 ### Unified AI Router & Brain Swap (`incode-providers`)
 - [x] **INC-204** (`P0`, `incode-providers`) **Unified `ModelProvider` Trait & Tool Schema Normalizer**
-  - Normalized streaming events and 8 canonical tools (`read_file`, `write_file`, `apply_diff`, `list_dir`, `search_text`, `search_ast`, `git_diff`, `run_terminal`) plus shared HTTP `429`/`502`/`503`/`504` backoff (`http_retry.rs`).
+  - Normalized streaming events and 10 canonical tools (`read_file`, `write_file`, `apply_diff`, `list_dir`, `search_text`, `search_ast`, `file_dependencies`, `git_status`, `git_diff`, `run_terminal`) plus shared HTTP `429`/`502`/`503`/`504` backoff (`http_retry.rs`).
 - [x] **INC-205** (`P0`, `incode-providers`) **Google Gemini API Free Tier Provider (Default)**
   - Google AI Studio REST/SSE client with function calling, token usage tracking, exponential backoff + `Retry-After` handling on rate limits, and a 2-step **Keys** setup guide.
 - [x] **INC-206** (`P0`, `incode-providers`) **OpenRouter & OpenAI-Compatible Provider**
@@ -129,7 +129,7 @@
 > **Milestone Goal:** Enable completely offline, zero-login coding assistance on device hardware and upgrade knowledge-base retrieval with hybrid vector + AST search.
 
 - [~] **INC-501** (`P1`, `incode-providers` / `native`) **`llama.cpp` C/C++ Build & Rust FFI Bindings**
-  - `LocalLlamaProvider` HTTP/`llama-server` bridge + `detect_runtime_capabilities().has_llama_server` + C/C++ CMake bridge (`native/cpp/CMakeLists.txt`, `incode_llama_bridge.h/.cpp`) prepared; compiling `third_party/llama.cpp` inside Android APK pending NDK.
+  - `LocalLlamaProvider` HTTP/`llama-server` bridge + managed `LlamaServerManager` (`start`/`stop`/`status`, UI **Run**/**Stop**) + `detect_runtime_capabilities().has_llama_server` + C/C++ CMake bridge (`native/cpp/CMakeLists.txt`, `incode_llama_bridge.h/.cpp`) prepared; compiling `third_party/llama.cpp` inside Android APK pending NDK.
 - [x] **INC-502** (`P1`, `ui` / `incode-providers`) **GGUF Model Manager**
   - `GgufModelManager` (`list_installed`, streaming `.part` download + SHA-256 check, `delete_model`) and UI download/delete manager.
 - [x] **INC-503** (`P1`, `incode-providers`) **`LocalLlamaCpp` Provider + Grammar-Constrained Tool Calling**
@@ -148,6 +148,6 @@
 - [x] **INC-602** (`P2`, `ui`) **Voice-to-Prompt & Mobile Quick Actions**
   - `SpeechRecognition` Voice-to-Prompt (`Mic`), slash chips (`/arch`, `/diff`, `/review`, `/fix`, `/test`), AI commit draft (`Draft`), and `Mod-s` / `Ctrl+Enter` shortcuts.
 - [x] **INC-603** (`P1`, `incode-core` / `ci`) **Automated Test Suite & Mocked Integration Harness**
-  - **23 integration tests** covering VFS/Revert, `SecretRedactor`, Brain Swap & `chat_history.json` persistence, cooperative turn cancellation, `ProposeDiffs` rejection, Tree-sitter AST + dependency edges + SQLite hybrid search, Direct GitHub & OAuth mocks, `libgit2` pull/push, Gemini 429 retry + OpenRouter SSE mocks, CLI piping, GGUF SHA-256 manager, `portable-pty`, `PRootBootstrapManager`, `RemoteSshExecutor`, recent workspaces, secret status, runtime capabilities, and Axum routes.
+  - **24 integration tests** covering VFS/Revert, `SecretRedactor`, Brain Swap & `chat_history.json` persistence, cooperative turn cancellation, `ProposeDiffs` rejection, Tree-sitter AST + dependency edges + SQLite hybrid search, Direct GitHub & OAuth mocks, `libgit2` pull/push, Gemini 429 retry + OpenRouter SSE mocks, CLI piping, GGUF SHA-256 manager, `LocalLlamaProvider` `<tool_call>` SSE parsing, `portable-pty`, `PRootBootstrapManager`, `RemoteSshExecutor`, recent workspaces, workspace restore, secret status, runtime capabilities, and Axum routes.
 - [x] **INC-604** (`P2`, `ci`) **CI/CD Build, Docs Sync & Release Pipeline**
   - `.github/workflows/ci.yml` running `scripts/check-docs-sync.mjs`, UI build, Rust+C tests, `incode-tauri` check, and Android NDK `arm64-v8a` cross-compile checks.

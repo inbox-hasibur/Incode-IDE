@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::io::AsyncWriteExt;
+use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -343,6 +344,152 @@ impl GgufModelManager {
             Ok(false)
         }
     }
+
+    pub fn resolve_model_path(&self, filename: &str) -> Result<PathBuf> {
+        let safe_name = sanitize_gguf_filename(filename)?;
+        let target = self.models_dir.join(&safe_name);
+        if !target.exists() {
+            return Err(IncodeError::NotFound(format!(
+                "GGUF model `{safe_name}` is not installed"
+            )));
+        }
+        Ok(target)
+    }
+}
+
+/// Runtime status of the local `llama-server` child process.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LlamaServerStatus {
+    pub running: bool,
+    pub model_filename: Option<String>,
+    pub port: u16,
+    pub base_url: Option<String>,
+    pub pid: Option<u32>,
+    pub binary_found: bool,
+}
+
+struct RunningLlamaServer {
+    child: Child,
+    model_filename: String,
+    port: u16,
+}
+
+/// Manages a local `llama-server` subprocess for zero-login offline GGUF inference.
+#[derive(Clone, Default)]
+pub struct LlamaServerManager {
+    inner: Arc<Mutex<Option<RunningLlamaServer>>>,
+}
+
+impl LlamaServerManager {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn status(&self) -> LlamaServerStatus {
+        let binary_found = detect_llama_server_bin().is_some();
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(proc_ref) = guard.as_mut() {
+            match proc_ref.child.try_wait() {
+                Ok(None) => {
+                    return LlamaServerStatus {
+                        running: true,
+                        model_filename: Some(proc_ref.model_filename.clone()),
+                        port: proc_ref.port,
+                        base_url: Some(format!("http://127.0.0.1:{}/v1", proc_ref.port)),
+                        pid: proc_ref.child.id(),
+                        binary_found,
+                    };
+                }
+                _ => {
+                    *guard = None;
+                }
+            }
+        }
+        LlamaServerStatus {
+            running: false,
+            model_filename: None,
+            port: 8080,
+            base_url: None,
+            pid: None,
+            binary_found,
+        }
+    }
+
+    pub async fn start(
+        &self,
+        gguf_path: &Path,
+        model_filename: &str,
+        port: u16,
+        ctx_size: usize,
+    ) -> Result<LlamaServerStatus> {
+        let _ = self.stop().await;
+        let bin = detect_llama_server_bin().ok_or_else(|| IncodeError::Provider {
+            provider: "llama.cpp".into(),
+            message: "`llama-server` binary was not found in PATH. Install llama.cpp or connect a running server URL.".into(),
+        })?;
+
+        let mut cmd = Command::new(bin);
+        cmd.args([
+            "-m",
+            &gguf_path.display().to_string(),
+            "--host",
+            "127.0.0.1",
+            "--port",
+            &port.to_string(),
+            "--ctx-size",
+            &ctx_size.max(2048).to_string(),
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+
+        let child = cmd.spawn().map_err(|e| IncodeError::Provider {
+            provider: "llama.cpp".into(),
+            message: format!("failed to launch llama-server: {e}"),
+        })?;
+
+        {
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = Some(RunningLlamaServer {
+                child,
+                model_filename: model_filename.to_string(),
+                port,
+            });
+        }
+        Ok(self.status())
+    }
+
+    pub async fn stop(&self) -> Result<bool> {
+        let taken = {
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            guard.take()
+        };
+        let Some(mut running) = taken else {
+            return Ok(false);
+        };
+        let _ = running.child.kill().await;
+        Ok(true)
+    }
+}
+
+/// Checks `PATH` for a `llama-server` binary.
+pub fn detect_llama_server_bin() -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    let names: &[&str] = if cfg!(windows) {
+        &["llama-server.exe", "llama-server.cmd"]
+    } else {
+        &["llama-server"]
+    };
+    for dir in std::env::split_paths(&path_var) {
+        for name in names {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
 }
 
 fn sanitize_gguf_filename(name: &str) -> Result<String> {

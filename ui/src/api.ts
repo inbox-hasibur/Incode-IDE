@@ -111,6 +111,15 @@ export interface InstalledGgufModel {
   size_bytes: number;
 }
 
+export interface LlamaServerStatus {
+  running: boolean;
+  model_filename?: string | null;
+  port: number;
+  base_url?: string | null;
+  pid?: number | null;
+  binary_found: boolean;
+}
+
 export interface InstalledToolchain {
   id: string;
   archive_path: string;
@@ -230,6 +239,13 @@ export const api = {
     isTauriRuntime()
       ? { recent: await invoke<RecentWorkspace[]>("recent_workspaces") }
       : requestJson<{ recent: RecentWorkspace[] }>("/api/workspace/recent"),
+
+  restoreLastWorkspace: async () =>
+    isTauriRuntime()
+      ? { workspace: await invoke<WorkspaceInfo | null>("restore_last_workspace") }
+      : requestJson<{ workspace: WorkspaceInfo | null }>("/api/workspace/restore-last", {
+          method: "POST",
+        }),
 
   openLocal: async (path: string) =>
     isTauriRuntime()
@@ -550,6 +566,30 @@ export const api = {
           method: "POST",
           body: JSON.stringify({ filename }),
         }),
+
+  llamaStatus: async () =>
+    isTauriRuntime()
+      ? { status: await invoke<LlamaServerStatus>("llama_status") }
+      : requestJson<{ status: LlamaServerStatus }>("/api/models/llama/status"),
+
+  llamaStart: async (filename: string, port = 8080, ctx_size = 16384) =>
+    isTauriRuntime()
+      ? {
+          status: await invoke<LlamaServerStatus>("llama_start", {
+            filename,
+            port,
+            ctxSize: ctx_size,
+          }),
+        }
+      : requestJson<{ status: LlamaServerStatus }>("/api/models/llama/start", {
+          method: "POST",
+          body: JSON.stringify({ filename, port, ctx_size }),
+        }),
+
+  llamaStop: async () =>
+    isTauriRuntime()
+      ? { stopped: await invoke<boolean>("llama_stop") }
+      : requestJson<{ stopped: boolean }>("/api/models/llama/stop", { method: "POST" }),
 
   runtimeCapabilities: async () =>
     isTauriRuntime()

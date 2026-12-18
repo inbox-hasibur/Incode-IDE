@@ -499,6 +499,20 @@ impl SymbolLookup for IndexStore {
         .await
         .map_err(|e| IncodeError::Index(e.to_string()))?
     }
+
+    async fn file_dependencies(&self, path: &str) -> Result<Vec<String>> {
+        let store = self.clone();
+        let p = path.to_string();
+        tokio::task::spawn_blocking(move || {
+            let edges = store.edges_for_file(&p)?;
+            Ok(edges
+                .into_iter()
+                .map(|e| format!("[{}] {}", e.kind, e.target_specifier))
+                .collect())
+        })
+        .await
+        .map_err(|e| IncodeError::Index(e.to_string()))?
+    }
 }
 
 fn slice_chunk(lines: &[&str], start_line: usize, end_line: usize) -> String {
