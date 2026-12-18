@@ -8,7 +8,7 @@
 
 | # | Problem on Mobile Today | Incode IDE Solution |
 | :- | :--- | :--- |
-| **1** | **No Antigravity-grade agentic IDE on mobile.** Desktop coding agents rely on heavy Electron/desktop runtimes that cannot run smoothly on phones, leaving mobile devs stuck with basic text editors or plain AI chat tabs that cannot read project symbols or apply diffs. | **Native Rust + C/C++ Engine + Lightweight Shell.** Heavy lifting (file virtual filesystem, AST parsing, SQLite indexing, Git, AI routing, and shell execution) runs in native Rust and C libraries wrapped in a lightweight **Tauri 2.0 Mobile** WebView shell. |
+| **1** | **No Antigravity-grade agentic IDE on mobile or browser.** Desktop coding agents rely on heavy Electron/desktop runtimes that cannot run smoothly on phones or inside a quick browser tab, leaving mobile devs stuck with basic text editors or plain AI chat tabs that cannot read project symbols or apply diffs. | **Native Rust + C/C++ Engine + Zero-Install Web IDE.** Heavy lifting (file virtual filesystem, AST parsing, SQLite indexing, Git, AI routing, and shell execution) runs in native Rust and C libraries wrapped in **Tauri 2.0 Mobile**, alongside a pure-browser **Web IDE** edition (`vscode.dev` style on Vercel) for instant zero-install editing. |
 | **2** | **Brain-Swap Amnesia (Vendor Lock-In).** Switching mid-task from Gemini to Claude (via OpenRouter), an external CLI agent, or a local offline model wipes out conversation memory—you have to re-explain your whole repo every time. | **In-IDE Knowledge Base + Brain Swap Capsule.** Project memory lives *inside* the IDE (`.agent-context/` + Tree-sitter AST + SQLite index), not inside one AI vendor's session. Swapping brains automatically compiles a fresh **Context Capsule** so the new model continues seamlessly. |
 | **3** | **Phone Storage Exhaustion vs. Offline Git Needs.** Cloning large repositories fills limited phone storage, yet pure browser code viewers cannot commit cleanly or work offline on a plane or commute. | **Two-Mode GitHub Workflow Toggle.** Users switch per repository between **Direct GitHub Mode** (Zero Storage in RAM via GitHub API) and **Local Storage Mode** (PC-like `clone`, `branch`, `diff`, `commit`, and `push` via native `libgit2`), with one-tap upgrade between modes. |
 | **4** | **Paid Subscriptions & Broken Free Scraping Hacks.** Many AI tools require costly subscriptions, while attempting to scrape/tunnel consumer Google Search AI web pages breaks constantly due to dynamic fingerprinting, JS challenges, CAPTCHAs, and Terms of Service bans. | **Official Free Tier + True Zero-Login Offline AI.** Defaults to the official **Google Gemini API Free Tier** (paste a free Google AI Studio key), supports **OpenRouter** / custom endpoints / local CLI agents, and integrates **`llama.cpp`** (C/C++) for zero-login on-device GGUF models (e.g., Qwen2.5-Coder). |
@@ -84,7 +84,20 @@ Think of Incode IDE like a smart workshop divided into two parts:
 
 ---
 
-## 5. Related Documentation
+## 5. Distribution Channels & Release Tracks
+
+Incode IDE ships cleanly across browser, desktop, and mobile with honest OS capability boundaries:
+
+1. **Free Browser Web IDE & Showcase ([incode-ide.vercel.app](https://incode-ide.vercel.app) / `incodebd.com/incode-ide`):**
+   - Zero-install `vscode.dev`-style web workspace powered purely by browser APIs (`WebBackend`): **Direct GitHub RAM Mode** (`api.github.com` + `localStorage` PAT), Chrome/Edge local folders via File System Access (`showDirectoryPicker()`), and direct **Gemini Free** / **OpenRouter** CORS tool loops.
+2. **Desktop Installers (Windows `.msi`/`.exe`, macOS `.dmg`, Linux `.AppImage`/`.deb`):**
+   - Full Tauri 2.0 + Rust/C native experience with local `libgit2`, real `portable-pty` shells, `llama.cpp` GGUF inference, and pure-Rust `russh` remote SSH builds—packaged automatically via `.github/workflows/release.yml`.
+3. **Android (Play Store API 36 AAB vs. GitHub Sideload Full APK) & iOS:**
+   - Hardware **Android Keystore** / **iOS Keychain** credential isolation via `SecretStore`, compile-time disabled loopback HTTP ports (Tauri IPC only), WebView process-death state recovery, on-device `llama.cpp` GGUF inference, plus full `PRoot` Linux compilers on Sideload APK and `russh` remote build offload on Play Store / App Store sandboxes.
+
+---
+
+## 6. Related Documentation
 
 - [architecture.md](./architecture.md) — Deep system architecture, OS constraints, and security model
 - [codebase-map.md](./codebase-map.md) — Exact file tree, symbol reference, API map, and bug-tracing guide

@@ -15,15 +15,17 @@ Incode-IDE/
 ├── vercel.json                             # Vercel static output (ui/dist) & / -> landing.html, /ide -> index.html rewrites
 ├── .gitignore                              # Excludes target/, node_modules/, ui/dist/, src-tauri/gen/, *.db, .agent-context/
 ├── .github/
-│   └── workflows/ci.yml                    # GitHub Actions CI: UI build, Rust/C tests, Tauri & Android NDK checks
+│   └── workflows/
+│       ├── ci.yml                          # GitHub Actions CI: UI build, Rust/C tests, Tauri & Android NDK checks
+│       └── release.yml                     # Tag-triggered multi-platform Tauri releases (Win/Linux/macOS + Android check)
 │
 ├── docs/
-│   ├── about-project.md                    # Problems, solutions, non-tech & tech summary
+│   ├── about-project.md                    # Problems, solutions, release tracks, non-tech & tech summary
 │   ├── architecture.md                     # Full system specification, platform constraints, security
 │   ├── assets/
 │   │   ├── incode-logo.svg                 # Vector app mark rendered in README.md
 │   │   └── incode-preview.svg              # Mobile UI & decoupled Rust+C overview visual
-│   ├── backlog.md                          # Phased roadmap (SPIKE-01..03, INC-101..604)
+│   ├── backlog.md                          # Phased roadmap (SPIKE-01..03, INC-101..1104)
 │   ├── changelog.md                        # Chronological log of implemented features and fixes
 │   └── codebase-map.md                     # This file
 │

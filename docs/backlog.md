@@ -15,6 +15,11 @@
 | **Milestone 4 — Execution (`PRoot` + PTY + SSH)** | 4 | 2 | 0 | Real OS PTY, Remote SSH, PRoot manager, Android Kotlin templates |
 | **Milestone 5 — Offline AI (`llama.cpp`) & Vectors** | 2 | 2 | 0 | GGUF manager, GBNF tools, RRF vectors, `native/cpp/` CMake ready |
 | **Milestone 6 — Guardrails & CI/CD** | 4 | 0 | 0 | Approvals, Rollback, Voice, 27 integration tests, GitHub CI |
+| **Milestone 7 — Core Hardening & Security Boundaries** | 7 | 0 | 0 | `russh`, `CancellationToken`, `FTS5`, GitHub 422, Vault, WebView state |
+| **Milestone 8 — Flagship Showcase & Web IDE (Vercel)** | 3 | 0 | 1 | `landing.html`, `webBackend.ts`, `vercel.json` done; live domain pending |
+| **Milestone 9 — Desktop Releases (Win/Linux/macOS)** | 1 | 0 | 3 | Multi-OS `release.yml` ready; code signing, updater & `v1.0.0` planned |
+| **Milestone 10 — Android Release (APK + Play API 36)** | 0 | 0 | 4 | SDK/NDK spikes, native Kotlin/C++ wiring, dual-track & Play Console |
+| **Milestone 11 — iOS Release & App Store Launch** | 0 | 0 | 4 | macOS Xcode init, Swift Keychain, Metal GGUF, `russh`, TestFlight |
 
 ---
 
@@ -151,3 +156,84 @@
   - **27 integration tests** covering VFS/Revert, `SecretRedactor`, Brain Swap & `chat_history.json` persistence, `CancellationToken` hard turn abort, `ProposeDiffs` rejection, Tree-sitter AST + SQLite `FTS5` BM25 + dependency edges + hybrid vector search, Direct GitHub truncation/rate-limit/422 + OAuth mocks, `libgit2` pull/push, Gemini 429 retry + OpenRouter SSE mocks, CLI piping, GGUF SHA-256 manager, `LocalLlamaProvider` `<tool_call>` SSE parsing, `portable-pty`, `PRootBootstrapManager`, loopback pure-Rust `russh` SSH, injectable mobile `SecretStore` & WebView `WorkspaceViewState` restart recovery, secret status, runtime capabilities, and Axum routes.
 - [x] **INC-604** (`P2`, `ci`) **CI/CD Build, Docs Sync & Release Pipeline**
   - `.github/workflows/ci.yml` running `scripts/check-docs-sync.mjs`, UI build, Rust+C tests, `incode-tauri` check, and Android NDK `arm64-v8a` cross-compile checks.
+
+---
+
+## Milestone 7 — Core Hardening & Security Boundaries
+
+> **Milestone Goal:** Eliminate desktop-only assumptions in SSH, cancellation, lexical search, GitHub API safety, mobile credential storage, WebView memory survival, and frontend maintainability.
+
+- [x] **INC-701** (`P0`, `incode-runtime`) **Pure-Rust `russh` Remote SSH Executor**
+  - Replaced external `ssh` CLI subprocesses with `russh` (`ring` backend + `SshAuth` Password/PEM/IdentityFile) so Android and iOS sandboxes execute remote builds without system `OpenSSH` binaries. Verified over in-process `russh::server` loopback test.
+- [x] **INC-702** (`P0`, `incode-core`) **Hard Async Cancellation (`CancellationToken`)**
+  - Integrated `tokio_util::sync::CancellationToken` + `tokio::select!` inside `AgentSession` so `cancel_turn()` immediately aborts stalled SSE HTTP streams and awaited non-atomic tool futures.
+- [x] **INC-703** (`P0`, `incode-index`) **SQLite `FTS5` Lexical Search + 3-Way RRF Fusion**
+  - Added incremental `code_fts` indexing inside `index_file` (with camelCase/snake_case identifier tokenization and `has_fts5` fallback) fused with `LIKE` symbol hits and cosine vectors via Reciprocal Rank Fusion (`search_hybrid`).
+- [x] **INC-704** (`P0`, `incode-git`) **Direct GitHub Large-Repo & Conflict Hardening**
+  - Propagated `truncated: bool` recursive tree warnings to UI pills and `.agent-context/architecture.md`, formatted `X-RateLimit-Remaining: 0` reset guidance, and handled HTTP `409`/`422` ref updates cleanly.
+- [x] **INC-705** (`P0`, `incode-bridge` / `native`) **Mobile Vault Injection & Loopback Port Lock**
+  - Added injectable `SecretStore` trait (`get`, `set`, `delete`, `status`), `AppEngine::with_secret_store`, `run_with_secret_store`, `@TauriPlugin`/`@Command` `IncodeVaultPlugin.kt`, and compile-time `cfg` exclusion of HTTP/WS port `4173` on Android/iOS.
+- [x] **INC-706** (`P0`, `incode-bridge` / `ui`) **Android WebView Process-Death & Keyboard Hardening**
+  - Persisted `WorkspaceViewState` (`active_file_path`, `OpenBufferSnapshot`) in `ConfigVault` with Direct GitHub `RamVfs` overlay hydration and `localStorage` draft snapshots; set `autocorrect="off"`, `autocapitalize="off"`, `spellcheck="false"` on CodeMirror 6 and pinned `.accessory-bar` above soft keyboards via `window.visualViewport`.
+- [x] **INC-707** (`P1`, `ui`) **Modular Frontend Refactor**
+  - Extracted monolithic `ui/src/main.ts` (`498` lines) into focused `ui/src/modules/{editorModule,gitModule,modalsModule,terminalModule}.ts`.
+
+---
+
+## Milestone 8 — Flagship Showcase & Browser Web IDE (Vercel)
+
+> **Milestone Goal:** Give visitors zero-install access to Incode IDE in the browser (`vscode.dev` style) paired with a monochrome showcase and OS-aware native installer hub deployable free on Vercel.
+
+- [x] **INC-801** (`P0`, `ui`) **Pure-Browser `WebBackend` Adapter (`ui/src/webBackend.ts`)**
+  - Implemented zero-server 3-way routing (`tauri` / `bridge` / `web`) in `ui/src/api.ts`: Direct GitHub RAM via `api.github.com` (PAT in `localStorage`), File System Access API (`window.showDirectoryPicker()` on Chrome/Edge), direct Gemini Free & OpenRouter CORS tool loops, topbar `Web Mode` pill, and an honest Terminal notice linking to native downloads.
+- [x] **INC-802** (`P0`, `ui`) **Flagship Showcase & OS-Aware Download Page (`ui/landing.html`)**
+  - Built Antigravity-monochrome showcase (`landing.html`, `landing.ts`, `landing.css`) featuring interactive UI/architecture tabs, OS auto-detection highlighting `Windows` / `macOS` / `Linux` / `Android` / `iOS`, live `releases/latest` asset links, and transparent track comparisons.
+- [x] **INC-803** (`P0`, `repo`) **Multi-Page Vite & Vercel Subpath Deployment (`vercel.json`)**
+  - Configured multi-page Vite builds (`dist/index.html` + `dist/landing.html` so Tauri still boots straight into the IDE) alongside Vercel rewrites supporting `/`, `/ide`, `/download`, and `incodebd.com/incode-ide` subpath routing.
+- [ ] **INC-804** (`P1`, `ops`) **Vercel Live Domain & `incodebd.com/incode-ide` Verification**
+  - Connect repository to Vercel (`incode-ide.vercel.app`), configure `incodebd.com/incode-ide` redirect/reverse proxy, and verify live Chrome, Safari, and mobile Chrome rendering + GitHub Direct CORS flows.
+
+---
+
+## Milestone 9 — Desktop Production Releases (Windows, Linux, macOS)
+
+> **Milestone Goal:** Automate reproducible signed installers across all major desktop OSes and feed GitHub Releases automatically into the Flagship Download Page.
+
+- [x] **INC-901** (`P0`, `ci`) **Multi-Platform GitHub Release Workflow (`.github/workflows/release.yml`)**
+  - Added tag-triggered (`v*` + `workflow_dispatch`) `tauri-apps/tauri-action` matrix for Windows (`.msi`, NSIS `.exe`), Ubuntu 22.04 (`.AppImage`, `.deb`), macOS (`aarch64` & `x86_64` `.dmg`), optional Android ARM64 APK job, and automated GitHub Release publishing via `softprops/action-gh-release`.
+- [ ] **INC-902** (`P1`, `ci` / `ops`) **Desktop Code Signing & Apple Notarization**
+  - Provision Windows EV/SignTool certificate secrets and Apple Developer ID certificate + `notarytool` credentials in GitHub Repository Secrets to eliminate OS Gatekeeper/SmartScreen warnings.
+- [ ] **INC-903** (`P2`, `src-tauri` / `ci`) **Signed Tauri Auto-Updater Feed (`tauri-plugin-updater`)**
+  - Enable `tauri-plugin-updater`, configure `TAURI_SIGNING_PRIVATE_KEY` in `release.yml`, and publish `latest.json` alongside installers on GitHub Releases.
+- [ ] **INC-904** (`P1`, `release`) **Cross-OS Package Smoke Test & `v1.0.0` Desktop Tag Release**
+  - Install and verify `.msi`/`.exe` on Windows 11, `.AppImage`/`.deb` on Ubuntu/Fedora, and `.dmg` on Apple Silicon & Intel Macs, then publish signed `v1.0.0`.
+
+---
+
+## Milestone 10 — Android Release (Sideload Full APK + Play Store API 36 AAB)
+
+> **Milestone Goal:** Ship both a full-featured Sideload APK (with on-device `PRoot` Linux compilers) and a Google Play Store policy-compliant API 36 App Bundle.
+
+- [ ] **INC-1001** (`P0`, `native` / `src-tauri`) **Android SDK/NDK Bootstrap & Core Spikes (`SPIKE-01/02/03`)**
+  - Run `cargo tauri android init` with local Android SDK API 36 + NDK 27 and verify physical ARM64 boot, `libincode_core.so` FFI calls, `PRoot` `W^X` SELinux behavior, and GGUF memory benchmarks.
+- [ ] **INC-1002** (`P0`, `native` / `src-tauri`) **Wire Native Android Plugins & C++ `llama.cpp` + `sqlite-vec`**
+  - Register `@TauriPlugin` `IncodeVaultPlugin.kt` (Android Keystore `SecretStore` JNI/plugin bridge) and `IncodeAgentService.kt` in `AndroidManifest.xml`, and build `native/cpp/CMakeLists.txt` with ARM64 NEON `llama.cpp` + `sqlite-vec` `vec0`.
+- [ ] **INC-1003** (`P0`, `incode-runtime`) **Verify Dual Android Tracks (Play Store API 36 AAB vs Sideload APK)**
+  - Validate Play Store compliant AAB (`targetSdk 36`, WASI / in-process `llama.cpp` + pure-Rust `russh` remote SSH execution) separately from the GitHub Sideload APK supporting full on-device `PRoot` (`clang`, `rustc`, `python`, `node`).
+- [ ] **INC-1004** (`P1`, `ci` / `release`) **Android Keystore CI Signing, Play Console Track & Store Launch**
+  - Configure `ANDROID_KEYSTORE_*` secrets in `.github/workflows/release.yml`, publish signed `.apk` assets to GitHub Releases, complete Play Console Data Safety / closed testing track, and launch Play Store listing.
+
+---
+
+## Milestone 11 — iOS Release & App Store Launch
+
+> **Milestone Goal:** Deliver native iOS & iPadOS coding with Apple Keychain credential isolation, Metal-accelerated local GGUF inference, and pure-Rust SSH remote build execution.
+
+- [ ] **INC-1101** (`P1`, `src-tauri` / `native`) **macOS Xcode Bootstrap & `IncodeCore.xcframework`**
+  - Run `cargo tauri ios init` on macOS, compile Rust + C core (`libgit2`, `tree-sitter`, `sqlite3`, `russh`) for `aarch64-apple-ios` and iOS Simulator, and verify launch on physical iPhone/iPad.
+- [ ] **INC-1102** (`P1`, `native` / `incode-providers`) **Swift Keychain `SecretStore` & Metal `llama.cpp` Bridge**
+  - Implement iOS Keychain Swift Tauri plugin backing `SecretStore` (`get`, `set`, `delete`, `status`) and link Metal-accelerated `llama.cpp` (`native/cpp`) for on-device offline GGUF coding models.
+- [ ] **INC-1103** (`P1`, `incode-runtime`) **iOS Sandbox Workflow & Remote SSH Terminal Validation**
+  - Verify Direct GitHub RAM editing, local `libgit2` clones in iOS sandbox storage, `CodeMirror 6` iOS keyboard `visualViewport` bar pinning, and `RemoteSshExecutor` (`russh`) build/test offload end-to-end.
+- [ ] **INC-1104** (`P2`, `release`) **TestFlight Beta & App Store Review Submission**
+  - Configure App Store Connect provisioning profiles, distribute external TestFlight builds, attach PrivacyInfo/permissions documentation, and submit for App Store Review.
