@@ -34,6 +34,8 @@ pub struct WorkspaceInfo {
     pub local_path: Option<String>,
     pub active_brain_id: String,
     pub approval_policy: ApprovalPolicy,
+    #[serde(default)]
+    pub tree_truncated: bool,
 }
 
 /// Boolean presence flags for stored credentials without exposing secret values.
@@ -55,6 +57,7 @@ pub struct ActiveWorkspace {
     pub ram_vfs: Option<Arc<RamVfs>>,
     pub index: IndexStore,
     pub session: Arc<AgentSession>,
+    pub truncated: bool,
 }
 
 /// Shared application engine powering both Tauri 2.0 Mobile commands and the Axum dev/web server.
@@ -166,6 +169,7 @@ impl AppEngine {
             local_path: Some(canon.display().to_string()),
             active_brain_id,
             approval_policy: *session.approval_policy.read().await,
+            tree_truncated: false,
         };
 
         *self.workspace.write().await = Some(ActiveWorkspace {
@@ -177,6 +181,7 @@ impl AppEngine {
             ram_vfs: None,
             index,
             session,
+            truncated: false,
         });
 
         self.record_recent_workspace(&info);
@@ -198,7 +203,7 @@ impl AppEngine {
             .unwrap_or(&meta.default_branch)
             .to_string();
 
-        let (ram_vfs, _tree_sha, _truncated) = client
+        let (ram_vfs, _tree_sha, truncated) = client
             .load_into_ram_vfs(owner, repo, &active_branch)
             .await?;
 
@@ -216,9 +221,21 @@ impl AppEngine {
                 .map(|e| format!("- `{}` ({} bytes)", e.path, e.size))
                 .collect::<Vec<_>>()
                 .join("\n");
+            let trunc_banner = if truncated {
+                "\n> **Warning:** Repository tree exceeded GitHub API recursive limit and was truncated. Switch to Local Clone mode for complete file coverage.\n"
+            } else {
+                ""
+            };
             ctx.set_architecture(&format!(
-                "# GitHub Direct Workspace: {owner}/{repo} ({active_branch})\n\n## Repository Tree\n{tree_preview}\n"
+                "# GitHub Direct Workspace: {owner}/{repo} ({active_branch})\n{trunc_banner}\n## Repository Tree\n{tree_preview}\n"
             ))?;
+        }
+        if truncated {
+            let _ = self.event_tx.send(AgentEvent::Error {
+                message: format!(
+                    "Repository tree for {owner}/{repo}@{active_branch} was truncated by GitHub (>100k files or 7 MB). Clone locally for complete access."
+                ),
+            });
         }
 
         let name = format!("{owner}/{repo}");
@@ -248,6 +265,7 @@ impl AppEngine {
             local_path: None,
             active_brain_id,
             approval_policy: *session.approval_policy.read().await,
+            tree_truncated: truncated,
         };
 
         *self.workspace.write().await = Some(ActiveWorkspace {
@@ -259,6 +277,7 @@ impl AppEngine {
             ram_vfs: Some(ram_vfs),
             index,
             session,
+            truncated,
         });
 
         self.record_recent_workspace(&info);
@@ -362,6 +381,7 @@ impl AppEngine {
             local_path: ws.local_path.as_ref().map(|p| p.display().to_string()),
             active_brain_id,
             approval_policy,
+            tree_truncated: ws.truncated,
         }))
     }
 

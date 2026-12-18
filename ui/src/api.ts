@@ -11,6 +11,7 @@ export interface WorkspaceInfo {
   local_path?: string | null;
   active_brain_id: string;
   approval_policy: ApprovalPolicy;
+  tree_truncated?: boolean;
 }
 
 export interface FileEntry {

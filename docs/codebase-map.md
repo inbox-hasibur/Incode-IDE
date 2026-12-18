@@ -35,27 +35,27 @@ Incode-IDE/
 │   │   │   ├── vfs.rs                      # VfsProvider trait, RamVfs, LocalVfs, normalize_rel_path, sha256_hex
 │   │   │   ├── diff.rs                     # compute_diff, apply_search_replace (similar crate)
 │   │   │   ├── context.rs                  # SecretRedactor, AgentContextStore, ContextCapsule::compile
-│   │   │   └── agent.rs                    # AgentModel trait, canonical_tools, AgentSession (cancel/clear), ApprovalPolicy
-│   │   └── tests/core_tests.rs             # 7 tests: path jail, redactor, VFS, diff reject, Brain Swap, cancel
+│   │   │   └── agent.rs                    # AgentModel trait, canonical_tools, AgentSession (CancellationToken), ApprovalPolicy
+│   │   └── tests/core_tests.rs             # 7 tests: path jail, redactor, VFS, diff reject, Brain Swap, hard cancel
 │   │
 │   ├── incode-index/                       # C Tree-sitter AST parsers + C SQLite symbol/edge/vector store
 │   │   ├── Cargo.toml
 │   │   ├── src/
 │   │   │   ├── lib.rs
 │   │   │   ├── parser.rs                   # LanguageKind, parse_source (Rust, TS/TSX/JS, Python, C)
-│   │   │   ├── store.rs                    # IndexStore (symbol_index.db), edges_for_file, search_hybrid (RRF)
+│   │   │   ├── store.rs                    # IndexStore (symbol_index.db), FTS5 code_fts BM25, edges_for_file, search_hybrid (RRF)
 │   │   │   └── vector.rs                   # 128-dim identifier+trigram embedder, f32 LE encoding, cosine similarity
-│   │   └── tests/index_tests.rs            # 2 tests: 4-language Tree-sitter parsing, incremental/edges/hybrid search
+│   │   └── tests/index_tests.rs            # 2 tests: 4-language Tree-sitter parsing, FTS5 BM25 + edges + hybrid search
 │   │
 │   ├── incode-git/                         # Two-Mode GitHub engine: Direct RAM API + OAuth + local C libgit2
 │   │   ├── Cargo.toml
 │   │   ├── src/
 │   │   │   ├── lib.rs
 │   │   │   ├── types.rs                    # RepoMode, GitHubRepoRef, GitStatusEntry, GitBranchInfo, GitCommitSummary
-│   │   │   ├── github_direct.rs            # DirectGitHubClient, GitHubBlobLoader, list_commits, Git Data API commit
+│   │   │   ├── github_direct.rs            # DirectGitHubClient, truncated/rate-limit/422 guards, list_commits, Git Data API
 │   │   │   ├── github_oauth.rs             # GitHubDeviceFlowClient (OAuth Device Flow start & poll)
 │   │   │   └── local_git.rs                # LocalGitEngine (clone/fetch/pull/commit/push), materialize_direct_to_local
-│   │   └── tests/git_tests.rs              # 3 tests: GitHub mock commit/commits, bare-repo libgit2 pull/push, OAuth mock
+│   │   └── tests/git_tests.rs              # 4 tests: GitHub commit/commits, truncation/rate-limit/422, libgit2, OAuth
 │   │
 │   ├── incode-providers/                   # Swappable AI brain implementations, GGUF manager & registry
 │   │   ├── Cargo.toml
@@ -75,8 +75,8 @@ Incode-IDE/
 │   │   │   ├── lib.rs
 │   │   │   ├── runner.rs                   # LocalShellExecutor, run_captured_command, TerminalSessionManager
 │   │   │   ├── proot.rs                    # PRootConfig, PRootBootstrapManager (SHA-256), detect_runtime_capabilities
-│   │   │   └── ssh.rs                      # RemoteSshExecutor (OpenSSH BatchMode TerminalRunner)
-│   │   └── tests/runtime_tests.rs          # 5 tests: shell, PRoot binds & bootstrap, ConPTY/openpty, SSH escaping
+│   │   │   └── ssh.rs                      # RemoteSshExecutor, SshAuth (pure-Rust russh TerminalRunner)
+│   │   └── tests/runtime_tests.rs          # 6 tests: shell, PRoot binds/bootstrap, russh loopback, PTY, SSH escaping
 │   │
 │   └── incode-bridge/                      # Shared AppEngine + vault + Axum HTTP/WS server serving UI
 │       ├── Cargo.toml
@@ -178,24 +178,24 @@ flowchart TD
   - `ContextCapsule::compile`: packs system instructions, `architecture_md`, `session_ledger_md`, active file window (`extract_cursor_window`, +/-120 lines around `cursor_line`), dirty change list, `git_summary_txt`, and `ast_hits` under `token_budget` (`~chars / 4`).
 - **`agent.rs` (`AgentSession`):**
   - `notify_brain_swap`, `clear_history`: updates `active_provider_label`, logs Brain Swap entries in `session_ledger.md`, clears chat/patches via `clear_history` while keeping `architecture.md`, and emits `AgentEvent::BrainSwapped`.
-  - `run_user_prompt` & `cancel_turn`: scrubs user prompt, appends to `history`, builds `ContextCapsule` (`budget = (context_window / 3).clamp(1500, 16_000)`), emits live `AgentEvent::UsageUpdated` (`input_tokens`, `output_tokens`, `context_window`), runs up to `max_steps` ReAct iterations calling `model.stream_completion` (interruptible via `cancel_turn` / `AtomicBool` + `Notify`), records assistant messages + tool results, executes 10 canonical tools (`read_file`, `apply_diff`, `write_file`, `list_dir`, `search_text`, `search_ast`, `file_dependencies`, `git_status`, `git_diff`, `run_terminal`), enforces `ApprovalPolicy`, and appends turn summary to `session_ledger.md`.
+  - `run_user_prompt` & `cancel_turn`: scrubs user prompt, appends to `history`, builds `ContextCapsule` (`budget = (context_window / 3).clamp(1500, 16_000)`), emits live `AgentEvent::UsageUpdated` (`input_tokens`, `output_tokens`, `context_window`), runs up to `max_steps` ReAct iterations calling `model.stream_completion` (`tokio_util::sync::CancellationToken` immediately aborts active SSE streams and non-atomic awaited tools via `tokio::select!`), records assistant messages + tool results, executes 10 canonical tools (`read_file`, `apply_diff`, `write_file`, `list_dir`, `search_text`, `search_ast`, `file_dependencies`, `git_status`, `git_diff`, `run_terminal`), enforces `ApprovalPolicy`, and appends turn summary to `session_ledger.md`.
 
 ### 3.2 `crates/incode-index`
 - **`parser.rs`:** `parse_source(path, source)` dispatches by file extension (`.rs`, `.tsx`, `.ts`, `.js`/`.jsx`/`.mjs`, `.py`, `.c`/`.h`) to native C Tree-sitter grammars and walks all AST nodes collecting `AstSymbol` (`kind`, `name`, `signature`, `start_line`, `end_line`) and `AstEdge` (`use` / `import` / `include`).
 - **`vector.rs`:** Computes L2-normalized 128-dim semantic embeddings (`embed_text`) over code subwords and trigrams, encodes/decodes float32 little-endian BLOBs, and calculates `cosine_similarity`.
 - **`store.rs` (`IndexStore`):**
-  - SQLite schema (`WAL` + `foreign_keys = ON`): `files`, `symbols` (indexed on `name`, `file_path`), `edges`, and `vec_chunks`.
-  - `index_file`: compares SHA-256 against `files.sha256`; skips unchanged files; otherwise deletes and re-inserts `files`, `symbols`, `vec_chunks` (with 128-dim float32 embedding BLOBs), and `edges` inside a single SQLite transaction.
+  - SQLite schema (`WAL` + `foreign_keys = ON`): `files`, `symbols` (indexed on `name`, `file_path`), `edges`, `vec_chunks`, and optional `FTS5` virtual table `code_fts` (`unicode61 tokenchars '_'`, `has_fts5` fallback flag).
+  - `index_file`: compares SHA-256 against `files.sha256`; skips unchanged files; otherwise deletes and re-inserts `files`, `symbols`, `vec_chunks` (128-dim float32 BLOBs), identifier-tokenized `code_fts` rows (`tokenize_for_fts`), and `edges` inside one SQLite transaction.
   - `edges_for_file`: queries SQLite `edges` (`target_specifier`, `kind`) extracted for a workspace file.
-  - `search_hybrid`: combines exact SQLite lexical matches and `vec_chunks` cosine similarity using Reciprocal Rank Fusion (RRF).
+  - `search_hybrid`: combines SQLite `LIKE` matches (`1.0`), `code_fts` BM25 ranking (`1.05`, `search_fts5_sync`), and `vec_chunks` cosine similarity (`0.85`) via Reciprocal Rank Fusion (RRF).
   - `generate_architecture_summary`: reads `files` inside a scoped `{ let conn = self.conn.lock()... }` block and drops the mutex guard *before* calling `self.search_symbols_sync("", 40)` (prevents re-entrant `std::sync::Mutex` deadlock!).
   - Implements `incode_core::SymbolLookup` via `tokio::task::spawn_blocking` calling `search_hybrid`.
 
 ### 3.3 `crates/incode-git`
 - **`github_direct.rs` (`DirectGitHubClient`):**
-  - `load_into_ram_vfs`: `GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1` -> filters `type == "blob"` -> seeds `RamVfs` with `GitHubBlobLoader` (decodes base64 blobs lazily on `read_file`).
+  - `load_into_ram_vfs`: `GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1` -> warns & propagates `truncated` on >100k-file/7 MB trees -> filters `type == "blob"` -> seeds `RamVfs` with `GitHubBlobLoader` (decodes base64 blobs lazily on `read_file`).
   - `list_commits`: `GET /repos/{owner}/{repo}/commits?sha={branch}&per_page={limit}` mapping commit SHAs, messages, and authors into `GitCommitSummary`.
-  - `commit_ram_changes`: requires `token`, gathers `ram_vfs.dirty_changes()`, executes Git Data API sequence (`GET ref` -> `GET commit` -> `POST blobs` -> `POST trees` -> `POST commits` -> `PATCH ref` or `POST refs` for new branch), then calls `ram_vfs.commit_overlay`.
+  - `commit_ram_changes`: checks GitHub `X-RateLimit-Remaining: 0` reset timestamps, handles `409`/`422` ref updates with `"Remote branch moved — refresh/re-sync before committing"`, commits dirty RAM buffers via Git Data API, then calls `ram_vfs.commit_overlay`.
 - **`github_oauth.rs` (`GitHubDeviceFlowClient`):** Implements GitHub OAuth Device Flow (`start_device_flow` -> `poll_access_token` handling `Pending`, `SlowDown`, `Authorized`, `Expired`, `Denied`).
 - **`local_git.rs` (`LocalGitEngine`):**
   - Wraps `git2` (`vendored-libgit2` C library) sharing `build_remote_callbacks`: `init_repo`, `clone_repo`, `ensure_agent_context_excluded`, `status`, `diff_workdir`, `branches`, `checkout_branch`, `stage_and_commit`, `fetch`, `pull_fast_forward`, `push`, and `recent_commits`.
@@ -218,7 +218,7 @@ flowchart TD
   - `LocalShellExecutor`: runs `powershell -NoLogo -NoProfile -Command` (Windows) or `/bin/sh -c` (Unix) or `PRootConfig` args, enforces `timeout_secs`, caps combined `stdout+stderr` to `12_000` trailing chars.
   - `TerminalSessionManager`: allocates OS PTY (`portable-pty`: ConPTY on Windows, `openpty` on Unix/Android, unsupported error on iOS) with dedicated reader/writer threads, supports `resize(session_id, cols, rows)`, `send_input`, `subscribe`, and `kill`.
 - **`proot.rs`:** `PRootConfig::build_command_args` builds `-0 -r <rootfs> -b /dev -b /proc -b <ws>:/workspace -w /workspace /bin/sh -lc <cmd>`, `available_toolchains()` returns Python, Node.js, Clang/LLVM, and Rust ARM64 pack metadata, `PRootBootstrapManager` handles streaming downloads, SHA-256 verification, `toolchains.json` state, and pack removal, and `detect_runtime_capabilities()` probes `PATH` for `git`, `ssh`, `proot`, `python`, `node`, `rustc`, `clang`, and `llama-server`.
-- **`ssh.rs` (`RemoteSshExecutor`):** Implements `TerminalRunner` over OpenSSH (`BatchMode=yes`, `ConnectTimeout=10`, flag-injection validation, POSIX single-quoted `cd` + command) for iOS and heavy Android build offloads.
+- **`ssh.rs` (`RemoteSshExecutor`, `SshAuth`):** Pure-Rust `russh` (`ring` crypto backend, zero external `ssh` binary needed on Android/iOS sandboxes) implementing `TerminalRunner` with Password, PrivateKey PEM, IdentityFile, and `~/.ssh/id_ed25519` auth, flag-injection checks, timeout, and output tail capping.
 
 ### 3.6 `crates/incode-bridge` & `src-tauri`
 - **`vault.rs` (`ConfigVault`):** Persists non-secret config (`config.json`: active brain, custom profiles, OAuth client ID, SSH targets, active SSH ID, recent workspaces) and app-private secrets (`vault.json` with `0600` on Unix) under `data_dir`.
@@ -302,7 +302,7 @@ flowchart TD
   - Dual transport layer: detects `isTauriRuntime()` (`"__TAURI_INTERNALS__" in window`) to route calls automatically via `@tauri-apps/api/core` `invoke` & `@tauri-apps/api/event` `listen`, or falls back seamlessly to `fetch("/api/...")` + WebSockets (`/ws/agent`, `/ws/terminal`) when running via `incode-bridge` or Vite dev server.
 - **`ui/src/main.ts` (`IncodeApp`):**
   - **State:** `activeTab` (`agent` | `code` | `files` | `git` | `terminal`), `workspace`, `brains`, `activeBrainId`, `files`, `activeFilePath`, `activeFileDirty`, `currentSymbols`, `openBuffers` (`Map<string, OpenBuffer>`), `findMatchIndex`, `editorView` (CodeMirror 6), `terminal` + `fitAddon` (xterm.js), `termConn`, `streamingMsgEl`.
-  - **Theme & Features:** Strict Antigravity-aligned monochrome charcoal palette (`ui/src/styles.css`, CodeMirror 6 `HighlightStyle` via `@lezer/highlight`, monochrome `xterm.js`, `Incode IDE` topbar branding with padded orbit-dot mark, live `#ctx-pill` token % meter, and 3-column `@media (min-width: 960px)` split layout on tablets/desktops), Stop/Cancel, Clear chat & Voice-to-Prompt (`SpeechRecognition`), `Ctrl/Cmd+Enter` submit, `Ctrl/Cmd+S` save & `Ctrl/Cmd+F` Find-in-File bar, multi-tab Open Buffers preserving unsaved edits across switches, persisted chat & pending diff restoration, Diff Card Apply/Reject buttons, file create/delete/revert + dependency count & combined AST/Full-Text search, Custom Brain Builder, Key Vault status badges + Gemini Free onboarding guide, GitHub OAuth Device Flow, startup local repo auto-restore & 1-tap Recent Repositories, Recent Commits viewer (both Local & Direct GitHub mode), Branch/Pull/Commit-Draft + push confirmation controls, Remote SSH + host capability badges + PRoot toolchain install/remove controls, GGUF manager + `llama-server` Run/Stop controls, and live `FitAddon` PTY resize syncing.
+  - **Theme & Features:** Strict Antigravity-aligned monochrome charcoal palette (`ui/src/styles.css`, CodeMirror 6 `HighlightStyle` via `@lezer/highlight`, monochrome `xterm.js`, `Incode IDE` topbar branding with padded orbit-dot mark, `GitHub Direct (Truncated)` warning badge, live `#ctx-pill` token % meter, and 3-column `@media (min-width: 960px)` split layout on tablets/desktops), Stop/Cancel, Clear chat & Voice-to-Prompt (`SpeechRecognition`), `Ctrl/Cmd+Enter` submit, `Ctrl/Cmd+S` save & `Ctrl/Cmd+F` Find-in-File bar, multi-tab Open Buffers preserving unsaved edits across switches, persisted chat & pending diff restoration, Diff Card Apply/Reject buttons, file create/delete/revert + dependency count & combined AST/Full-Text search, Custom Brain Builder, Key Vault status badges + Gemini Free onboarding guide, GitHub OAuth Device Flow, startup local repo auto-restore & 1-tap Recent Repositories, Recent Commits viewer (both Local & Direct GitHub mode), Branch/Pull/Commit-Draft + push confirmation controls, Remote SSH + host capability badges + PRoot toolchain install/remove controls, GGUF manager + `llama-server` Run/Stop controls, and live `FitAddon` PTY resize syncing.
 
 ---
 

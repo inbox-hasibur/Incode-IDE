@@ -121,3 +121,101 @@ async fn proot_bootstrap_manager_installs_verifies_and_removes() {
     assert!(mgr.remove_pack("python-arm64").unwrap());
     assert!(mgr.list_installed().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn pure_rust_russh_executes_command_over_loopback() {
+    use incode_runtime::SshAuth;
+    use russh::keys::{PrivateKey, ssh_key::private::Ed25519Keypair};
+    use russh::server::{self, Auth, ChannelOpenHandle, Msg, Server as _, Session};
+    use russh::{Channel, ChannelId};
+    use std::sync::Arc;
+
+    #[derive(Clone)]
+    struct MockSshServer;
+
+    impl server::Server for MockSshServer {
+        type Handler = MockSshHandler;
+        fn new_client(&mut self, _peer_addr: Option<std::net::SocketAddr>) -> Self::Handler {
+            MockSshHandler
+        }
+    }
+
+    struct MockSshHandler;
+
+    impl server::Handler for MockSshHandler {
+        type Error = russh::Error;
+
+        async fn auth_password(
+            &mut self,
+            _user: &str,
+            password: &str,
+        ) -> std::result::Result<Auth, Self::Error> {
+            if password == "secret-pass" {
+                Ok(Auth::Accept)
+            } else {
+                Ok(Auth::reject())
+            }
+        }
+
+        async fn channel_open_session(
+            &mut self,
+            _channel: Channel<Msg>,
+            reply: ChannelOpenHandle,
+            _session: &mut Session,
+        ) -> std::result::Result<(), Self::Error> {
+            let _ = reply.accept().await;
+            Ok(())
+        }
+
+        async fn exec_request(
+            &mut self,
+            channel: ChannelId,
+            data: &[u8],
+            session: &mut Session,
+        ) -> std::result::Result<(), Self::Error> {
+            let cmd = String::from_utf8_lossy(data);
+            let _ = session.channel_success(channel);
+            let _ = session.data(channel, format!("echo:{cmd}").into_bytes());
+            let _ = session.exit_status_request(channel, 0);
+            let _ = session.eof(channel);
+            let _ = session.close(channel);
+            Ok(())
+        }
+    }
+
+    let host_key: PrivateKey = Ed25519Keypair::from_seed(&[7u8; 32]).into();
+    let cfg = Arc::new(server::Config {
+        keys: vec![host_key],
+        ..Default::default()
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let mut srv = MockSshServer;
+        let _ = srv.run_on_socket(cfg, &listener).await;
+    });
+
+    let exec = RemoteSshExecutor::new(
+        RemoteSshTarget {
+            id: "loopback".into(),
+            label: "Loopback".into(),
+            host: "127.0.0.1".into(),
+            port,
+            user: "mobile".into(),
+            remote_workspace: "/workspace".into(),
+        },
+        None,
+    )
+    .unwrap()
+    .with_auth(SshAuth::Password {
+        password: "secret-pass".into(),
+    });
+
+    let (code, output) = exec.run_command("cargo check", 5).await.unwrap();
+    assert_eq!(code, 0);
+    assert!(output.contains("cd '/workspace' && /bin/sh -lc 'cargo check'"), "got: {output}");
+
+    let raw_exec = exec.run_raw_exec("uname -m", 5).await.unwrap();
+    assert_eq!(raw_exec.0, 0);
+    assert_eq!(raw_exec.1, "echo:uname -m");
+}

@@ -706,7 +706,11 @@ class IncodeApp {
     if (this.workspace) {
       title.textContent = this.workspace.name;
       const isDirect = this.workspace.mode === "direct_git_hub";
-      modePill.textContent = isDirect ? "GitHub Direct" : "Local Clone";
+      modePill.textContent = isDirect
+        ? this.workspace.tree_truncated
+          ? "GitHub Direct (Truncated)"
+          : "GitHub Direct"
+        : "Local Clone";
       modePill.className = isDirect ? "pill accent" : "pill ok";
       upgradeBtn.style.display = isDirect ? "block" : "none";
       (document.getElementById("policy-select") as HTMLSelectElement).value =

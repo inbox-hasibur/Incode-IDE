@@ -251,27 +251,112 @@ impl AgentModel for SlowBrain {
                 text: "partial ".into(),
             })
             .await;
-        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         Ok(())
+    }
+}
+
+struct StalledToolModel;
+
+#[async_trait]
+impl AgentModel for StalledToolModel {
+    fn label(&self) -> String {
+        "stalled-tool-mock".into()
+    }
+    fn context_window_tokens(&self) -> usize {
+        16_000
+    }
+    async fn stream_completion(
+        &self,
+        request: CompletionRequest,
+        tx: mpsc::Sender<ModelStreamEvent>,
+    ) -> Result<()> {
+        if request
+            .messages
+            .iter()
+            .any(|m| m.role == incode_core::MessageRole::Tool)
+        {
+            let _ = tx
+                .send(ModelStreamEvent::TextDelta {
+                    text: "recovered".into(),
+                })
+                .await;
+        } else {
+            let _ = tx
+                .send(ModelStreamEvent::ToolCall(ToolCall {
+                    id: "hang_cmd".into(),
+                    name: "run_terminal".into(),
+                    arguments: json!({ "command": "sleep 60", "timeout_secs": 60 }),
+                }))
+                .await;
+        }
+        let _ = tx.send(ModelStreamEvent::Finished).await;
+        Ok(())
+    }
+}
+
+struct HangingRunner;
+
+#[async_trait]
+impl incode_core::TerminalRunner for HangingRunner {
+    async fn run_command(&self, _command: &str, _timeout_secs: u64) -> Result<(i32, String)> {
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        Ok((0, "done".into()))
     }
 }
 
 #[tokio::test]
 async fn agent_turn_can_be_cancelled_cooperatively() {
     let vfs = Arc::new(RamVfs::new(None));
-    let session = Arc::new(AgentSession::new("demo", vfs, AgentContextStore::memory_only()));
+    let session = Arc::new(
+        AgentSession::new("demo", vfs, AgentContextStore::memory_only())
+            .with_terminal_runner(Arc::new(HangingRunner)),
+    );
+    *session.approval_policy.write().await = ApprovalPolicy::FullAutonomous;
+
+    // 1. Aborts stalled 60s model stream immediately
     let s_cancel = session.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         s_cancel.cancel_turn();
     });
 
+    let started = std::time::Instant::now();
     let (tx, _rx) = mpsc::channel(16);
     let reply = session
         .run_user_prompt(&SlowBrain, "Do slow task", None, None, 2, tx)
         .await
         .unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
     assert!(reply.contains("[Stopped by user]"));
+
+    // 2. Aborts stalled 60s awaited run_terminal tool immediately
+    let s_cancel2 = session.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        s_cancel2.cancel_turn();
+    });
+    let started2 = std::time::Instant::now();
+    let (tx2, _rx2) = mpsc::channel(16);
+    let reply2 = session
+        .run_user_prompt(&StalledToolModel, "Run stalled command", None, None, 3, tx2)
+        .await
+        .unwrap();
+    assert!(started2.elapsed() < std::time::Duration::from_secs(2));
+    assert!(reply2.contains("[Stopped by user]"));
+
+    // 3. Subsequent turn on same session resets token cleanly
+    let fast = MockBrain {
+        name: "gemini:fast",
+        seen_system_prompts: Arc::new(Mutex::new(Vec::new())),
+        emit_edit_tool: false,
+    };
+    let (tx3, _rx3) = mpsc::channel(16);
+    let reply3 = session
+        .run_user_prompt(&fast, "Follow up", None, None, 2, tx3)
+        .await
+        .unwrap();
+    assert_eq!(reply3, "Handled by gemini:fast");
 
     session.clear_history().await.unwrap();
     assert!(session.history.read().await.is_empty());

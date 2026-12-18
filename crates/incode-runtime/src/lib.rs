@@ -7,4 +7,4 @@ pub use proot::{
     ToolchainPack, available_toolchains, detect_runtime_capabilities,
 };
 pub use runner::{ExecutionBackend, LocalShellExecutor, TerminalSessionManager, run_captured_command};
-pub use ssh::RemoteSshExecutor;
+pub use ssh::{RemoteSshExecutor, SshAuth};

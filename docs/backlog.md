@@ -1,6 +1,6 @@
 # Incode IDE — Engineering Backlog
 
-> **Reference:** [architecture.md](./architecture.md) · **Last Synced:** 2026-12-18 (`62` Tauri commands · `24` integration tests)  
+> **Reference:** [architecture.md](./architecture.md) · **Last Synced:** 2026-12-18 (`62` Tauri commands · `26` integration tests)  
 > **Priorities:** `P0` = MVP Blocker · `P1` = Core Experience · `P2` = Enhancement / Polish  
 > **Status Legend:** `[ ]` Planned · `[~]` In Progress · `[x]` Done
 
@@ -14,7 +14,7 @@
 | **Milestone 3 — Local Storage (`libgit2`) & Git UX** | 3 | 1 | 0 | Host `libgit2` clone/pull/commit/push/commits UI complete |
 | **Milestone 4 — Execution (`PRoot` + PTY + SSH)** | 4 | 2 | 0 | Real OS PTY, Remote SSH, PRoot manager, Android Kotlin templates |
 | **Milestone 5 — Offline AI (`llama.cpp`) & Vectors** | 2 | 2 | 0 | GGUF manager, GBNF tools, RRF vectors, `native/cpp/` CMake ready |
-| **Milestone 6 — Guardrails & CI/CD** | 4 | 0 | 0 | Approvals, Rollback, Voice, 24 integration tests, GitHub CI |
+| **Milestone 6 — Guardrails & CI/CD** | 4 | 0 | 0 | Approvals, Rollback, Voice, 26 integration tests, GitHub CI |
 
 ---
 
@@ -54,7 +54,7 @@
 - [~] **INC-105** (`P0`, `src-tauri`) **Secure Credential Vault (Keystore / Keychain)**
   - Implemented `ConfigVault` (`config.json` + `0600` `vault.json`), safe boolean `secret_status` badges (`Configured` / `Not Set`), GitHub OAuth Device Flow, and Android Keystore AES-256-GCM Kotlin bridge (`native/android/IncodeVaultPlugin.kt`); Android/iOS binding init pending mobile SDK.
 - [x] **INC-106** (`P0`, `incode-git`) **Direct GitHub Mode — Tree, Commits & Lazy Blob Loader**
-  - Recursive Git Tree API loader (`GET /repos/{owner}/{repo}/git/trees/{sha}?recursive=1`), remote branch commit history (`DirectGitHubClient::list_commits`), and lazy base64 blob caching into `RamVfs`.
+  - Recursive Git Tree API loader (`GET /repos/{owner}/{repo}/git/trees/{sha}?recursive=1`) with truncated large-repo detection, `X-RateLimit-Remaining: 0` reset guidance, HTTP `409`/`422` remote branch conflict detection, remote branch commit history (`DirectGitHubClient::list_commits`), and lazy base64 blob caching into `RamVfs`.
 - [x] **INC-107** (`P0`, `incode-git`) **Direct GitHub Mode — Diff View & Remote Branch Commit**
   - Unified diffs (`similar`) comparing dirty RAM buffers against base SHAs + atomic remote commits via GitHub Git Data API (Blobs -> Tree -> Commit -> Update Ref).
 
@@ -120,7 +120,7 @@
 - [x] **INC-405** (`P1`, `incode-providers`) **CLI Subprocess AI Provider (`stdin`/`stdout`)**
   - `CliSubprocessProvider` piping `incode.cli.v1` JSON lines or `<tool_call>` XML fallback streams over `stdin`/`stdout`.
 - [x] **INC-406** (`P1`, `incode-runtime`) **Remote SSH Execution & Terminal Backend (iOS + Offload)**
-  - `RemoteSshExecutor` (OpenSSH `BatchMode=yes` with flag-injection validation), SSH target persistence in `ConfigVault`, live `AgentSession` runner switching, and UI SSH manager.
+  - Pure-Rust `russh` `RemoteSshExecutor` (`ring` crypto, `SshAuth` password/PEM/identity file, zero external `ssh` binary dependency on Android/iOS sandboxes), SSH target persistence in `ConfigVault`, live `AgentSession` runner switching, and UI SSH manager.
 
 ---
 
@@ -134,8 +134,8 @@
   - `GgufModelManager` (`list_installed`, streaming `.part` download + SHA-256 check, `delete_model`) and UI download/delete manager.
 - [x] **INC-503** (`P1`, `incode-providers`) **`LocalLlamaCpp` Provider + Grammar-Constrained Tool Calling**
   - `FallbackToolParser` (`<tool_call>`) and `gbnf_tool_grammar()` enabling small local GGUF models to drive workspace tools.
-- [~] **INC-504** (`P2`, `incode-index`) **`sqlite-vec` Hybrid Semantic + AST Retrieval**
-  - 128-dim code subword/trigram embeddings persisted in `vec_chunks.embedding` + RRF `search_hybrid` implemented; C `sqlite-vec` `vec0` extension load hook pending NDK CMake.
+- [~] **INC-504** (`P2`, `incode-index`) **`sqlite-vec` Hybrid Semantic + FTS5 + AST Retrieval**
+  - SQLite `FTS5` BM25 lexical table (`code_fts` with identifier tokenization & `has_fts5` fallback) + 128-dim code subword/trigram embeddings (`vec_chunks.embedding`) fused with AST symbols via RRF `search_hybrid`; C `sqlite-vec` `vec0` extension load hook pending NDK CMake.
 
 ---
 
@@ -148,6 +148,6 @@
 - [x] **INC-602** (`P2`, `ui`) **Voice-to-Prompt & Mobile Quick Actions**
   - `SpeechRecognition` Voice-to-Prompt (`Mic`), slash chips (`/arch`, `/diff`, `/review`, `/fix`, `/test`), AI commit draft (`Draft`), and `Mod-s` / `Ctrl+Enter` shortcuts.
 - [x] **INC-603** (`P1`, `incode-core` / `ci`) **Automated Test Suite & Mocked Integration Harness**
-  - **24 integration tests** covering VFS/Revert, `SecretRedactor`, Brain Swap & `chat_history.json` persistence, cooperative turn cancellation, `ProposeDiffs` rejection, Tree-sitter AST + dependency edges + SQLite hybrid search, Direct GitHub & OAuth mocks, `libgit2` pull/push, Gemini 429 retry + OpenRouter SSE mocks, CLI piping, GGUF SHA-256 manager, `LocalLlamaProvider` `<tool_call>` SSE parsing, `portable-pty`, `PRootBootstrapManager`, `RemoteSshExecutor`, recent workspaces, workspace restore, secret status, runtime capabilities, and Axum routes.
+  - **26 integration tests** covering VFS/Revert, `SecretRedactor`, Brain Swap & `chat_history.json` persistence, `CancellationToken` hard turn abort, `ProposeDiffs` rejection, Tree-sitter AST + SQLite `FTS5` BM25 + dependency edges + hybrid vector search, Direct GitHub truncation/rate-limit/422 + OAuth mocks, `libgit2` pull/push, Gemini 429 retry + OpenRouter SSE mocks, CLI piping, GGUF SHA-256 manager, `LocalLlamaProvider` `<tool_call>` SSE parsing, `portable-pty`, `PRootBootstrapManager`, loopback pure-Rust `russh` SSH, recent workspaces, workspace restore, secret status, runtime capabilities, and Axum routes.
 - [x] **INC-604** (`P2`, `ci`) **CI/CD Build, Docs Sync & Release Pipeline**
   - `.github/workflows/ci.yml` running `scripts/check-docs-sync.mjs`, UI build, Rust+C tests, `incode-tauri` check, and Android NDK `arm64-v8a` cross-compile checks.

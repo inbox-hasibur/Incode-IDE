@@ -165,6 +165,103 @@ async fn direct_github_mode_loads_edits_and_commits_in_ram() {
 }
 
 #[tokio::test]
+async fn direct_github_handles_truncation_rate_limit_and_branch_conflict() {
+    use axum::http::{HeaderValue, StatusCode};
+    use axum::response::IntoResponse;
+
+    let app = Router::new()
+        .route(
+            "/repos/{owner}/{repo}/git/trees/{branch}",
+            get(|| async {
+                Json(json!({
+                    "sha": "big_tree",
+                    "truncated": true,
+                    "tree": [{ "path": "README.md", "type": "blob", "sha": "b1", "size": 10 }]
+                }))
+            }),
+        )
+        .route(
+            "/repos/{owner}/{repo}/git/ref/heads/{branch}",
+            get(|axum::extract::Path((_o, repo, _b)): axum::extract::Path<(String, String, String)>| async move {
+                if repo == "ratelimited" {
+                    let mut resp = (StatusCode::FORBIDDEN, "API rate limit exceeded").into_response();
+                    resp.headers_mut()
+                        .insert("x-ratelimit-remaining", HeaderValue::from_static("0"));
+                    resp.headers_mut()
+                        .insert("x-ratelimit-reset", HeaderValue::from_static("4102444800"));
+                    return resp;
+                }
+                Json(json!({ "object": { "sha": "head_sha_1" } })).into_response()
+            }),
+        )
+        .route(
+            "/repos/{owner}/{repo}/git/commits/{sha}",
+            get(|| async { Json(json!({ "sha": "head_sha_1", "tree": { "sha": "tree_1" } })) }),
+        )
+        .route(
+            "/repos/{owner}/{repo}/git/blobs",
+            post(|| async { Json(json!({ "sha": "blob_new" })) }),
+        )
+        .route(
+            "/repos/{owner}/{repo}/git/trees",
+            post(|| async { Json(json!({ "sha": "tree_new" })) }),
+        )
+        .route(
+            "/repos/{owner}/{repo}/git/commits",
+            post(|| async { Json(json!({ "sha": "commit_new" })) }),
+        )
+        .route(
+            "/repos/{owner}/{repo}/git/refs/heads/{branch}",
+            patch(|| async {
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "Update is not a fast forward",
+                )
+            }),
+        );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let client =
+        DirectGitHubClient::with_base_url(format!("http://{addr}"), Some("tok".into())).unwrap();
+
+    // 1. Detects truncated large repository tree
+    let (vfs, _sha, truncated) = client
+        .load_into_ram_vfs("owner", "huge-repo", "main")
+        .await
+        .unwrap();
+    assert!(truncated);
+
+    // 2. Surfaces HTTP 422 remote branch conflict clearly
+    vfs.write_file("README.md", "edited").await.unwrap();
+    let err = client
+        .commit_ram_changes("owner", "huge-repo", "main", "main", "msg", &vfs)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("moved"), "unexpected conflict msg: {err}");
+    assert!(err.contains("refresh/re-sync"), "unexpected conflict msg: {err}");
+
+    // 3. Surfaces rate-limit reset guidance when X-RateLimit-Remaining == 0
+    let (vfs_rl, _, _) = client
+        .load_into_ram_vfs("owner", "ratelimited", "main")
+        .await
+        .unwrap();
+    vfs_rl.write_file("README.md", "edit").await.unwrap();
+    let rl_err = client
+        .commit_ram_changes("owner", "ratelimited", "main", "main", "msg", &vfs_rl)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(rl_err.contains("rate limit exhausted"), "got: {rl_err}");
+    assert!(rl_err.contains("resets in"), "got: {rl_err}");
+}
+
+#[tokio::test]
 async fn local_libgit2_clone_branch_commit_push_and_materialize() {
     let tmp = tempfile::tempdir().unwrap();
     let bare_dir = tmp.path().join("remote.git");

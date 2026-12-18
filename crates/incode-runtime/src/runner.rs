@@ -95,8 +95,13 @@ pub async fn run_captured_command(mut cmd: Command, timeout_secs: u64) -> Result
             .map_err(|_| IncodeError::Runtime(format!("command timed out after {timeout_secs}s")))?
             .map_err(IncodeError::Io)?;
 
-    let mut combined = String::from_utf8_lossy(&out_bytes).into_owned();
-    let err_str = String::from_utf8_lossy(&err_bytes);
+    Ok((code, format_captured_output(&out_bytes, &err_bytes)))
+}
+
+/// Combines stdout/stderr safely and keeps at most the trailing 12,000 characters.
+pub(crate) fn format_captured_output(out_bytes: &[u8], err_bytes: &[u8]) -> String {
+    let mut combined = String::from_utf8_lossy(out_bytes).into_owned();
+    let err_str = String::from_utf8_lossy(err_bytes);
     if !err_str.trim().is_empty() {
         if !combined.is_empty() && !combined.ends_with('\n') {
             combined.push('\n');
@@ -116,8 +121,7 @@ pub async fn run_captured_command(mut cmd: Command, timeout_secs: u64) -> Result
             .collect();
         combined = format!("...[truncated earlier output]\n{tail}");
     }
-
-    Ok((code, combined))
+    combined
 }
 
 /// Interactive streaming PTY session handle connected to `xterm.js`.

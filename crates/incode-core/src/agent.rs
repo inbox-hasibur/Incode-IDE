@@ -6,9 +6,9 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use tokio::sync::{Notify, RwLock, mpsc};
+use std::sync::{Arc, Mutex as StdMutex};
+use tokio::sync::{RwLock, mpsc};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 /// Role of a message in the normalized conversation history.
@@ -368,8 +368,7 @@ pub struct AgentSession {
     pub terminal_runner: Arc<RwLock<Option<Arc<dyn TerminalRunner>>>>,
     pub approval_policy: Arc<RwLock<ApprovalPolicy>>,
     pub active_provider_label: Arc<RwLock<String>>,
-    cancel_flag: Arc<AtomicBool>,
-    cancel_notify: Arc<Notify>,
+    cancel_token: Arc<StdMutex<CancellationToken>>,
 }
 
 impl AgentSession {
@@ -394,24 +393,16 @@ impl AgentSession {
             terminal_runner: Arc::new(RwLock::new(None)),
             approval_policy: Arc::new(RwLock::new(ApprovalPolicy::AutoApplyEdits)),
             active_provider_label: Arc::new(RwLock::new("unselected".into())),
-            cancel_flag: Arc::new(AtomicBool::new(false)),
-            cancel_notify: Arc::new(Notify::new()),
+            cancel_token: Arc::new(StdMutex::new(CancellationToken::new())),
         }
     }
 
-    /// Requests cooperative cancellation of the currently running agent turn.
+    /// Immediately cancels the active `CancellationToken`, aborting in-flight streams and awaited tools.
     pub fn cancel_turn(&self) {
-        self.cancel_flag.store(true, Ordering::SeqCst);
-        self.cancel_notify.notify_waiters();
-    }
-
-    async fn wait_for_cancel(&self) {
-        loop {
-            if self.cancel_flag.load(Ordering::SeqCst) {
-                return;
-            }
-            self.cancel_notify.notified().await;
-        }
+        self.cancel_token
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancel();
     }
 
     pub fn with_symbol_lookup(mut self, lookup: Arc<dyn SymbolLookup>) -> Self {
@@ -521,7 +512,11 @@ impl AgentSession {
         max_steps: usize,
         event_tx: mpsc::Sender<AgentEvent>,
     ) -> Result<String> {
-        self.cancel_flag.store(false, Ordering::SeqCst);
+        let turn_token = CancellationToken::new();
+        *self
+            .cancel_token
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = turn_token.clone();
         let turn_id = Uuid::new_v4().to_string();
         let label = model.label();
         {
@@ -572,7 +567,7 @@ impl AgentSession {
         let mut steps_used = 0usize;
 
         'react: for step in 0..max_steps.max(1) {
-            if self.cancel_flag.load(Ordering::SeqCst) {
+            if turn_token.is_cancelled() {
                 break;
             }
             steps_used = step + 1;
@@ -624,7 +619,8 @@ impl AgentSession {
             };
 
             let stream_cancelled = tokio::select! {
-                _ = self.wait_for_cancel() => true,
+                biased;
+                _ = turn_token.cancelled() => true,
                 (res, _) = async { tokio::join!(stream_fut, collect_fut) } => {
                     if let Err(err) = res {
                         let msg = err.to_string();
@@ -667,7 +663,7 @@ impl AgentSession {
             }
 
             for tc in step_tools {
-                if self.cancel_flag.load(Ordering::SeqCst) {
+                if turn_token.is_cancelled() {
                     break 'react;
                 }
                 let _ = event_tx
@@ -678,7 +674,30 @@ impl AgentSession {
                     })
                     .await;
 
-                let (ok, output) = match self.execute_tool(&tc, &event_tx).await {
+                let is_file_write = matches!(tc.name.as_str(), "apply_diff" | "write_file");
+                let exec_res = if is_file_write {
+                    Some(self.execute_tool(&tc, &event_tx).await)
+                } else {
+                    tokio::select! {
+                        biased;
+                        _ = turn_token.cancelled() => None,
+                        res = self.execute_tool(&tc, &event_tx) => Some(res),
+                    }
+                };
+
+                let Some(tool_outcome) = exec_res else {
+                    let _ = event_tx
+                        .send(AgentEvent::ToolFinished {
+                            call_id: tc.id.clone(),
+                            name: tc.name.clone(),
+                            output_preview: "Cancelled by user.".into(),
+                            ok: false,
+                        })
+                        .await;
+                    break 'react;
+                };
+
+                let (ok, output) = match tool_outcome {
                     Ok(out) => (true, out),
                     Err(e) => (false, format!("Error: {e}")),
                 };
@@ -701,7 +720,7 @@ impl AgentSession {
             final_text = step_text;
         }
 
-        if self.cancel_flag.load(Ordering::SeqCst) {
+        if turn_token.is_cancelled() {
             if final_text.is_empty() {
                 final_text = "[Stopped by user]".into();
             } else {

@@ -30,10 +30,11 @@ pub struct IndexStats {
     pub total_edges: usize,
 }
 
-/// SQLite-backed AST symbol, dependency edge, and vector-chunk store (`symbol_index.db`).
+/// SQLite-backed AST symbol, dependency edge, FTS5 BM25, and vector-chunk store (`symbol_index.db`).
 #[derive(Clone)]
 pub struct IndexStore {
     conn: Arc<Mutex<Connection>>,
+    has_fts5: bool,
 }
 
 impl IndexStore {
@@ -99,8 +100,25 @@ impl IndexStore {
         )
         .map_err(|e| IncodeError::Index(e.to_string()))?;
 
+        let has_fts5 = conn
+            .execute_batch(
+                r#"
+                CREATE VIRTUAL TABLE IF NOT EXISTS code_fts USING fts5(
+                    file_path,
+                    symbol_name,
+                    signature,
+                    content,
+                    start_line UNINDEXED,
+                    end_line UNINDEXED,
+                    tokenize='unicode61 tokenchars ''_'''
+                );
+                "#,
+            )
+            .is_ok();
+
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
+            has_fts5,
         })
     }
 
@@ -133,6 +151,9 @@ impl IndexStore {
 
         tx.execute("DELETE FROM files WHERE path = ?1", params![path])
             .map_err(|e| IncodeError::Index(e.to_string()))?;
+        if self.has_fts5 {
+            let _ = tx.execute("DELETE FROM code_fts WHERE file_path = ?1", params![path]);
+        }
         tx.execute(
             "INSERT INTO files (path, sha256, language, line_count, indexed_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![path, hash, parsed.language.as_str(), line_count, now],
@@ -150,6 +171,14 @@ impl IndexStore {
                     "INSERT INTO vec_chunks (file_path, symbol_name, start_line, end_line, content, embedding) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 )
                 .map_err(|e| IncodeError::Index(e.to_string()))?;
+            let mut fts_stmt = if self.has_fts5 {
+                tx.prepare(
+                    "INSERT INTO code_fts (file_path, symbol_name, signature, content, start_line, end_line) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                )
+                .ok()
+            } else {
+                None
+            };
 
             for sym in &parsed.symbols {
                 sym_stmt
@@ -176,6 +205,32 @@ impl IndexStore {
                         embed_blob
                     ])
                     .map_err(|e| IncodeError::Index(e.to_string()))?;
+
+                if let Some(ref mut fs) = fts_stmt {
+                    let fts_content = tokenize_for_fts(&format!("{path} {} {} {}", sym.name, sym.signature, chunk_text));
+                    let _ = fs.execute(params![
+                        path,
+                        tokenize_for_fts(&sym.name),
+                        sym.signature,
+                        fts_content,
+                        sym.start_line as i64,
+                        sym.end_line as i64
+                    ]);
+                }
+            }
+
+            if parsed.symbols.is_empty()
+                && let Some(ref mut fs) = fts_stmt
+            {
+                let snippet: String = source.chars().take(8000).collect();
+                let _ = fs.execute(params![
+                    path,
+                    path,
+                    "",
+                    tokenize_for_fts(&snippet),
+                    1i64,
+                    lines.len().max(1) as i64
+                ]);
             }
         }
 
@@ -391,7 +446,52 @@ impl IndexStore {
         Ok(md)
     }
 
-    /// Hybrid AST + vector cosine retrieval using Reciprocal Rank Fusion (RRF).
+    /// Executes lexical BM25 search via SQLite FTS5 when enabled, or returns empty cleanly.
+    pub fn search_fts5_sync(&self, query: &str, limit: usize) -> Result<Vec<IndexedSymbol>> {
+        if !self.has_fts5 {
+            return Ok(Vec::new());
+        }
+        let Some(fts_query) = build_fts5_query(query) else {
+            return Ok(Vec::new());
+        };
+        let conn = self.conn.lock().map_err(|e| IncodeError::Index(e.to_string()))?;
+        let Ok(mut stmt) = conn.prepare(
+            r#"
+            SELECT file_path, symbol_name, signature, start_line, end_line
+            FROM code_fts
+            WHERE code_fts MATCH ?1
+            ORDER BY bm25(code_fts) ASC
+            LIMIT ?2
+            "#,
+        ) else {
+            return Ok(Vec::new());
+        };
+
+        let Ok(rows) = stmt.query_map(params![fts_query, limit.max(1) as i64], |row| {
+            let raw_sym: String = row.get(1)?;
+            let display_name = raw_sym.split_whitespace().next().unwrap_or("").to_string();
+            Ok(IndexedSymbol {
+                file_path: row.get(0)?,
+                kind: "fts5".into(),
+                name: display_name,
+                signature: row.get(2)?,
+                start_line: row.get::<_, i64>(3)? as usize,
+                end_line: row.get::<_, i64>(4)? as usize,
+            })
+        }) else {
+            return Ok(Vec::new());
+        };
+
+        let mut results = Vec::new();
+        for row in rows {
+            if let Ok(sym) = row {
+                results.push(sym);
+            }
+        }
+        Ok(results)
+    }
+
+    /// Hybrid FTS5 BM25 + AST lexical + vector cosine retrieval via Reciprocal Rank Fusion (RRF).
     pub fn search_hybrid(&self, query: &str, limit: usize) -> Result<Vec<IndexedSymbol>> {
         let q = query.trim();
         let cap = limit.max(1);
@@ -399,6 +499,7 @@ impl IndexStore {
         if q.is_empty() {
             return Ok(lexical.into_iter().take(cap).collect());
         }
+        let fts_hits = self.search_fts5_sync(q, cap * 2)?;
 
         let q_vec = embed_text(q);
         let mut vector_candidates: Vec<(f32, IndexedSymbol)> = Vec::new();
@@ -453,12 +554,20 @@ impl IndexStore {
 
         vector_candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
 
-        // Fuse exact lexical rank and semantic rank via RRF (k = 60)
+        // Fuse AST exact match, SQLite FTS5 BM25, and semantic vector rank via RRF (k = 60)
         const K: f32 = 60.0;
         let mut fused: HashMap<(String, String, usize), (f32, IndexedSymbol)> = HashMap::new();
         for (rank, sym) in lexical.into_iter().enumerate() {
             let key = (sym.file_path.clone(), sym.name.clone(), sym.start_line);
             let rrf = 1.0 / (K + rank as f32 + 1.0);
+            fused
+                .entry(key)
+                .and_modify(|(s, _)| *s += rrf)
+                .or_insert((rrf, sym));
+        }
+        for (rank, sym) in fts_hits.into_iter().enumerate() {
+            let key = (sym.file_path.clone(), sym.name.clone(), sym.start_line);
+            let rrf = 1.05 / (K + rank as f32 + 1.0);
             fused
                 .entry(key)
                 .and_modify(|(s, _)| *s += rrf)
@@ -522,4 +631,47 @@ fn slice_chunk(lines: &[&str], start_line: usize, end_line: usize) -> String {
     let start = start_line.saturating_sub(1).min(lines.len() - 1);
     let end = end_line.min(lines.len()).min(start + 60);
     lines[start..end].join("\n")
+}
+
+/// Expands camelCase/snake_case identifiers alongside the original token so FTS5 matches natural phrases.
+fn tokenize_for_fts(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.len() / 2);
+    let mut prev_lower = false;
+    for ch in text.chars() {
+        if ch.is_alphanumeric() {
+            if ch.is_uppercase() && prev_lower {
+                out.push(' ');
+            }
+            out.push(ch);
+            prev_lower = ch.is_lowercase();
+        } else if ch == '_' {
+            out.push(' ');
+            prev_lower = false;
+        } else {
+            out.push(' ');
+            prev_lower = false;
+        }
+    }
+    format!("{text} {out}")
+}
+
+fn build_fts5_query(raw: &str) -> Option<String> {
+    let mut terms = Vec::new();
+    for part in raw.split(|c: char| !c.is_alphanumeric() && c != '_') {
+        let lower = part.trim().to_ascii_lowercase();
+        if lower.len() >= 2 && !terms.contains(&lower) {
+            terms.push(lower);
+        }
+    }
+    if terms.is_empty() {
+        return None;
+    }
+    Some(
+        terms
+            .into_iter()
+            .take(8)
+            .map(|t| format!("\"{t}\"*"))
+            .collect::<Vec<_>>()
+            .join(" OR "),
+    )
 }

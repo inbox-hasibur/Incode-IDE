@@ -1,6 +1,6 @@
 # Incode IDE — System Architecture
 
-> **Status:** Core Engine & Desktop/Web Shell Implemented (`24` integration tests) · Mobile Native NDK Spikes Pending  
+> **Status:** Core Engine & Desktop/Web Shell Implemented (`26` integration tests) · Mobile Native NDK Spikes Pending  
 > **Target Platforms:** Android (Primary, ARM64) · iOS (Secondary, Core + Remote SSH Execution) · Desktop / Mobile Web (Bridge Dev Mode)  
 > **Core Principle:** Decouple the swappable AI "brain" from a native Rust + C/C++ engine that owns files, Git state, AST indexing, context memory, and tool execution.
 
@@ -42,14 +42,14 @@ flowchart TD
 
     subgraph Knowledge["Knowledge Base - incode-index"]
         TreeSitter["Tree-sitter C Parsers: Rust, TS/TSX/JS, Python, C"]
-        SqliteVec["C SQLite: Symbols, Dependency Edges, 128-dim Hybrid RRF Vectors"]
+        SqliteVec["C SQLite: Symbols, FTS5 BM25, Dependency Edges, 128-dim Hybrid RRF Vectors"]
         AgentCtx[".agent-context/: architecture.md, session_ledger.md, chat_history.json"]
     end
 
     subgraph Runtime["Execution Sandbox - incode-runtime"]
         PRoot["Android PRoot Bootstrap & ARM64 Toolchain Manager"]
         PTY["portable-pty (ConPTY / openpty) <-> xterm.js"]
-        RemoteSSH["Remote SSH Executor - OpenSSH BatchMode (iOS + Offload)"]
+        RemoteSSH["Remote SSH Executor - Pure-Rust russh (iOS + Android Sandboxes)"]
     end
 
     UI <--> Bridge

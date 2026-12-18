@@ -85,4 +85,25 @@ async fn sqlite_index_store_indexes_ram_vfs_incrementally() {
     let edges = store.edges_for_file("src/auth.rs").unwrap();
     assert!(!edges.is_empty());
     assert!(edges[0].target_specifier.contains("crate::crypto"));
+
+    // Multi-word natural query ranks matching symbol via FTS5 BM25 + RRF
+    store
+        .index_file(
+            "src/auth_session.rs",
+            "pub struct AuthSession { user_id: String }\npub fn refresh_auth_session() {}\n",
+        )
+        .unwrap();
+    store
+        .index_file(
+            "src/ui.rs",
+            "pub fn render_button() {}\n",
+        )
+        .unwrap();
+    let fts_hits = store.search_hybrid("auth session", 5).unwrap();
+    assert!(!fts_hits.is_empty());
+    assert!(
+        fts_hits[0].file_path == "src/auth_session.rs",
+        "Expected src/auth_session.rs top ranked, got {:?}",
+        fts_hits
+    );
 }

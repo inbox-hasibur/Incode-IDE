@@ -3,11 +3,12 @@ use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use incode_core::{BlobLoader, DirtyKind, IncodeError, RamVfs, Result, VfsProvider};
-use reqwest::{Client, header};
+use reqwest::{Client, StatusCode, header};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// GitHub REST + Git Data API client powering zero-storage Direct GitHub Mode.
 #[derive(Clone)]
@@ -124,6 +125,14 @@ impl DirectGitHubClient {
         &self,
         req: reqwest::RequestBuilder,
     ) -> Result<T> {
+        self.send_json_with_conflict(req, None).await
+    }
+
+    async fn send_json_with_conflict<T: for<'de> Deserialize<'de>>(
+        &self,
+        req: reqwest::RequestBuilder,
+        conflict_branch: Option<&str>,
+    ) -> Result<T> {
         let resp = self
             .apply_auth(req)
             .send()
@@ -131,8 +140,33 @@ impl DirectGitHubClient {
             .map_err(|e| IncodeError::Git(format!("GitHub HTTP error: {e}")))?;
 
         let status = resp.status();
+        let headers = resp.headers().clone();
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
+            let rate_remaining_zero = headers
+                .get("x-ratelimit-remaining")
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.trim() == "0")
+                .unwrap_or(false);
+            if (status == StatusCode::FORBIDDEN || status == StatusCode::TOO_MANY_REQUESTS)
+                && (rate_remaining_zero || status == StatusCode::TOO_MANY_REQUESTS)
+            {
+                let reset_epoch = headers
+                    .get("x-ratelimit-reset")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|s| s.trim().parse::<u64>().ok());
+                let reset_note = format_rate_limit_reset(reset_epoch);
+                return Err(IncodeError::Git(format!(
+                    "GitHub API rate limit exhausted ({status}){reset_note}. Add a GitHub token or switch to Local Clone mode."
+                )));
+            }
+            if let Some(branch) = conflict_branch
+                && (status == StatusCode::CONFLICT || status == StatusCode::UNPROCESSABLE_ENTITY)
+            {
+                return Err(IncodeError::Git(format!(
+                    "Remote branch `{branch}` moved — refresh/re-sync before committing ({status}: {body})"
+                )));
+            }
             return Err(IncodeError::Git(format!(
                 "GitHub API returned {status}: {body}"
             )));
@@ -226,6 +260,13 @@ impl DirectGitHubClient {
             self.api_base
         );
         let tree_resp: TreeApiResponse = self.send_json(self.http.get(url)).await?;
+        if tree_resp.truncated {
+            tracing::warn!(
+                repo = %format!("{owner}/{repo}@{branch}"),
+                entries = tree_resp.tree.len(),
+                "GitHub git tree response was truncated; use Local Clone mode for huge repositories"
+            );
+        }
 
         let loader = Arc::new(GitHubBlobLoader {
             client: self.clone(),
@@ -352,18 +393,24 @@ impl DirectGitHubClient {
                 self.api_base
             );
             let _: Value = self
-                .send_json(self.http.patch(update_ref_url).json(&json!({
-                    "sha": new_commit.sha,
-                    "force": false
-                })))
+                .send_json_with_conflict(
+                    self.http.patch(update_ref_url).json(&json!({
+                        "sha": new_commit.sha,
+                        "force": false
+                    })),
+                    Some(target_branch),
+                )
                 .await?;
         } else {
             let create_ref_url = format!("{}/repos/{owner}/{repo}/git/refs", self.api_base);
             let _: Value = self
-                .send_json(self.http.post(create_ref_url).json(&json!({
-                    "ref": format!("refs/heads/{target_branch}"),
-                    "sha": new_commit.sha
-                })))
+                .send_json_with_conflict(
+                    self.http.post(create_ref_url).json(&json!({
+                        "ref": format!("refs/heads/{target_branch}"),
+                        "sha": new_commit.sha
+                    })),
+                    Some(target_branch),
+                )
                 .await?;
         }
 
@@ -389,5 +436,20 @@ impl BlobLoader for GitHubBlobLoader {
         self.client
             .fetch_blob_text(&self.owner, &self.repo, sha)
             .await
+    }
+}
+
+fn format_rate_limit_reset(reset_epoch: Option<u64>) -> String {
+    let Some(epoch) = reset_epoch else {
+        return String::new();
+    };
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if epoch > now_secs {
+        format!("; resets in {}s (epoch {epoch})", epoch - now_secs)
+    } else {
+        format!("; reset epoch {epoch}")
     }
 }
