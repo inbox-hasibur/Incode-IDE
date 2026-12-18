@@ -12,6 +12,7 @@ Incode-IDE/
 ├── AGENTS.md                               # Mandatory AI & contributor workflow, doc-sync, and commit rules
 ├── Cargo.toml                              # Workspace manifest + dev/test debug=0 profile
 ├── README.md                               # Visitor-friendly project showcase, badges, preview, quick-start
+├── vercel.json                             # Vercel static output (ui/dist) & / -> landing.html, /ide -> index.html rewrites
 ├── .gitignore                              # Excludes target/, node_modules/, ui/dist/, src-tauri/gen/, *.db, .agent-context/
 ├── .github/
 │   └── workflows/ci.yml                    # GitHub Actions CI: UI build, Rust/C tests, Tauri & Android NDK checks
@@ -111,21 +112,27 @@ Incode-IDE/
 │       ├── main.rs                         # Desktop binary -> incode_tauri_lib::run()
 │       └── lib.rs                          # #[cfg_attr(mobile, tauri::mobile_entry_point)], run_with_secret_store, 62 #[tauri::command]s
 │
-└── ui/                                     # Mobile-first TypeScript + CodeMirror 6 + xterm.js + Tauri IPC frontend
+└── ui/                                     # Mobile-first TypeScript + CodeMirror 6 + xterm.js + Tauri IPC + Web IDE frontend
     ├── package.json                        # Vite 6, TypeScript 5.8, @tauri-apps/api, CodeMirror 6, xterm.js
     ├── tsconfig.json                       # Strict ESNext DOM config
-    ├── vite.config.ts                      # Dev proxy (/api, /ws -> 127.0.0.1:4173), builds to ui/dist/
-    ├── index.html                          # Mobile viewport-fit=cover HTML root + favicon link
-    ├── public/favicon.svg                  # Monochrome orbit-dot app icon
+    ├── vite.config.ts                      # Dev proxy (/api, /ws -> 127.0.0.1:4173), multi-page build -> ui/dist/
+    ├── index.html                          # IDE HTML entrypoint (booted by Tauri & Vercel /ide)
+    ├── landing.html                        # Flagship monochrome showcase & OS-aware download page (Vercel /)
+    ├── public/
+    │   ├── favicon.svg                     # Monochrome orbit-dot app icon
+    │   └── incode-preview.svg              # Architecture & mobile UI showcase artwork served on landing page
     └── src/
         ├── modules/
         │   ├── editorModule.ts             # EditorController (CM6, IME off attrs, visualViewport bar, buffer snapshots)
-        │   ├── gitModule.ts                # GitController (GitHub Direct/Local open, branches, commits, pull/push)
+        │   ├── gitModule.ts                # GitController (GitHub Direct/Local open, Web folder hints, commits, pull/push)
         │   ├── modalsModule.ts             # ModalsController (Brain Swap, Vault Keys/OAuth, Context, SSH/PRoot/GGUF)
-        │   └── terminalModule.ts           # TerminalController (xterm.js, FitAddon, WebSocket/Tauri PTY bridge)
-        ├── api.ts                          # Dual Tauri invoke/listen + HTTP/WS client, OpenBufferSnapshot, escapeHtml
-        ├── main.ts                         # IncodeApp (<500 lines: 5-tab layout coordinator, agent chat, file/AST filter)
-        └── styles.css                      # Monochrome theme, --viewport-height + .keyboard-open pinning, safe-area padding
+        │   └── terminalModule.ts           # TerminalController (xterm.js, FitAddon, WebSocket/Tauri PTY, Web Mode notice)
+        ├── api.ts                          # 3-way router (Tauri IPC / HTTP+WS bridge / pure-browser WebBackend), escapeHtml
+        ├── webBackend.ts                   # Pure-browser GitHub RAM API, showDirectoryPicker FS, Gemini/OpenRouter CORS loops
+        ├── main.ts                         # IncodeApp (<500 lines: 5-tab layout, Web Mode pill, agent chat, file/AST filter)
+        ├── styles.css                      # Monochrome IDE theme, --viewport-height + .keyboard-open pinning, safe-area padding
+        ├── landing.ts                      # OS detector, interactive preview switcher, GitHub Release asset resolver
+        └── landing.css                     # Apple/Linear-style obsidian monochrome flagship landing stylesheet
 ```
 
 *(Generated/ignored directories present after local builds: `target/`, `Cargo.lock`, `ui/node_modules/`, `ui/dist/`, `src-tauri/gen/`.)*
@@ -304,13 +311,14 @@ flowchart TD
 
 ## 4. Frontend Details (`ui/`)
 
-- **`ui/src/api.ts`:**
-  - Dual transport layer: detects `isTauriRuntime()` (`"__TAURI_INTERNALS__" in window`) to route calls automatically via `@tauri-apps/api/core` `invoke` & `@tauri-apps/api/event` `listen`, or falls back seamlessly to `fetch("/api/...")` + WebSockets (`/ws/agent`, `/ws/terminal`) when running via `incode-bridge` or Vite dev server; exports shared `OpenBufferSnapshot` and `escapeHtml`.
-- **`ui/src/main.ts` (`IncodeApp`, <500 lines):** Coordinates global workspace state, 5-tab navigation (`agent` | `code` | `files` | `git` | `terminal`), topbar pills (`#mode-pill`, `#ctx-pill`, `#brain-pill`, `#settings-pill`), Agent chat / streaming / Diff Cards / Voice-to-Prompt, Files AST + Full-Text filter, startup `restoreLastWorkspace()` recovery, and delegates specialized panes cleanly to `ui/src/modules/`:
+- **`ui/src/api.ts` & `ui/src/webBackend.ts`:**
+  - 3-way runtime router via `getBackendMode()`: detects `isTauriRuntime()` (`tauri`), probes `/api/health` (`bridge` -> HTTP + `/ws/agent` & `/ws/terminal`), or automatically engages pure-browser **`WebBackend`** (`web`, e.g. on static Vercel deployments) providing zero-server Direct GitHub RAM mode (`api.github.com` + `localStorage` PAT), Chrome/Edge `showDirectoryPicker()` local folder editing, and direct Gemini/OpenRouter CORS function-calling loops.
+- **`ui/src/main.ts` (`IncodeApp`, <500 lines):** Coordinates global workspace state, 5-tab navigation (`agent` | `code` | `files` | `git` | `terminal`), topbar pills (`#web-mode-pill`, `#mode-pill`, `#ctx-pill`, `#brain-pill`, `#settings-pill`), Agent chat / streaming / Diff Cards / Voice-to-Prompt, Files AST + Full-Text filter, startup `restoreLastWorkspace()` recovery, and delegates specialized panes cleanly to `ui/src/modules/`:
   - **`modules/editorModule.ts` (`EditorController`):** Owns CodeMirror 6 setup, strict Antigravity monochrome `HighlightStyle` (`@lezer/highlight`), mobile IME hardening (`autocorrect="off"`, `autocapitalize="off"`, `spellcheck="false"`, `autocomplete="off"`), `window.visualViewport` resize/scroll listener pinning `.accessory-bar` cleanly above the soft keyboard without focus loss, `Mod-s` / `Mod-f` Find bar, multi-tab Open Buffers, and `localStorage` + `WorkspaceInfo.open_buffers` snapshot recovery across WebView process kills.
-  - **`modules/terminalModule.ts` (`TerminalController`):** Owns monochrome `xterm.js`, `FitAddon` resize syncing, touch quick keys, and WebSocket/Tauri PTY bridge.
+  - **`modules/terminalModule.ts` (`TerminalController`):** Owns monochrome `xterm.js`, `FitAddon` resize syncing, touch quick keys, WebSocket/Tauri PTY bridge, and the honest Web Mode terminal notice linking to native downloads.
   - **`modules/modalsModule.ts` (`ModalsController`):** Owns Brain Swap + Custom Brain builder, Vault Key Status + Gemini Free onboarding + GitHub OAuth Device Flow, `.agent-context/` inspector, and Runtime / Remote SSH / ARM64 PRoot / GGUF / `llama-server` modals.
-  - **`modules/gitModule.ts` (`GitController`):** Owns Two-Mode GitHub / Local repo opening, Recent Repositories, branches, staging diff preview, Recent Commits, AI commit drafting, and push/remote-commit confirmation dialogs.
+  - **`modules/gitModule.ts` (`GitController`):** Owns Two-Mode GitHub / Local repo opening (with Web Folder Picker hints in browser mode), Recent Repositories, branches, staging diff preview, Recent Commits, AI commit drafting, and push/remote-commit confirmation dialogs.
+- **`ui/landing.html`, `ui/src/landing.ts`, `ui/src/landing.css` & `vercel.json`:** Flagship monochrome product showcase (`/`), OS-aware 5-platform download hub querying live GitHub Releases (`/download`), track comparisons, and multi-page Vite + Vercel SPA rewrites (`/`, `/ide`, `/download`, `/incode-ide`).
 
 ---
 

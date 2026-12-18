@@ -1,6 +1,6 @@
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
-import { TerminalConnection, api } from "../api";
+import { TerminalConnection, api, showcaseBasePrefix } from "../api";
 
 export const TERMINAL_PANE_HTML = `
   <section id="pane-terminal" class="tab-pane">
@@ -11,6 +11,13 @@ export const TERMINAL_PANE_HTML = `
       <button class="key-btn" data-term="&#x03;">Ctrl+C</button>
       <button class="key-btn" data-term="&#x09;">Tab</button>
       <button id="runtime-info-btn" class="btn small">PRoot &amp; GGUF</button>
+    </div>
+    <div id="web-term-notice" class="card" style="display:none; margin:12px;">
+      <h3>Browser Web Mode — Terminal Notice</h3>
+      <div style="font-size:12.5px; color:var(--muted); line-height:1.5; margin-bottom:10px;">
+        Native PTY shells, local <code>libgit2</code> clones, Android <code>PRoot</code> compilers, and on-device <code>llama.cpp</code> execution require the Desktop or Android Incode IDE app.
+      </div>
+      <a id="web-term-dl-link" href="/#downloads" class="btn small primary" style="display:inline-block; text-decoration:none;">Download Native App</a>
     </div>
     <div id="term-host" class="term-host"></div>
   </section>
@@ -31,6 +38,18 @@ export class TerminalController {
       btn.onclick = () => this.termConn?.send(btn.dataset.term ?? "");
     });
     document.getElementById("runtime-info-btn")!.onclick = () => onOpenRuntimeModal();
+  }
+
+  enableWebModeBanner() {
+    const notice = document.getElementById("web-term-notice");
+    const dlLink = document.getElementById("web-term-dl-link") as HTMLAnchorElement | null;
+    const connectBtn = document.getElementById("connect-term-btn") as HTMLButtonElement | null;
+    if (notice) notice.style.display = "block";
+    if (dlLink) dlLink.href = `${showcaseBasePrefix()}/#downloads`;
+    if (connectBtn) {
+      connectBtn.disabled = true;
+      connectBtn.textContent = "Native App Required";
+    }
   }
 
   ensureMounted() {

@@ -1,6 +1,15 @@
 import "@xterm/xterm/css/xterm.css";
 import "./styles.css";
-import { AgentEvent, BrainProfile, FileEntry, WorkspaceInfo, api, escapeHtml } from "./api";
+import {
+  AgentEvent,
+  BackendMode,
+  BrainProfile,
+  FileEntry,
+  WorkspaceInfo,
+  api,
+  escapeHtml,
+  showcaseBasePrefix,
+} from "./api";
 import { CODE_PANE_HTML, EditorController } from "./modules/editorModule";
 import { GIT_PANE_HTML, GitController } from "./modules/gitModule";
 import { MODAL_HTML, ModalsController } from "./modules/modalsModule";
@@ -15,7 +24,6 @@ interface SpeechRecLike {
   onerror: ((ev: unknown) => void) | null;
   onend: (() => void) | null;
   start: () => void;
-  stop: () => void;
 }
 
 class IncodeApp {
@@ -23,6 +31,7 @@ class IncodeApp {
   private workspace: WorkspaceInfo | null = null;
   private brains: BrainProfile[] = [];
   private activeBrainId = "gemini-free";
+  private backendMode: BackendMode = "bridge";
   private files: FileEntry[] = [];
   private streamingMsgEl: HTMLElement | null = null;
   private unsubAgent: (() => void) | null = null;
@@ -37,23 +46,17 @@ class IncodeApp {
 
   private git = new GitController({
     getWorkspace: () => this.workspace,
-    setWorkspace: (ws) => {
-      this.workspace = ws;
-    },
+    setWorkspace: (ws) => { this.workspace = ws; },
     resetBuffers: (ws) => this.editor.resetBuffers(ws),
     refreshAll: () => this.refreshAll(),
     switchTab: (tab) => this.switchTab(tab),
-    appendSystemNote: (text) => {
-      this.appendChat("system-note", text);
-    },
+    appendSystemNote: (text) => { this.appendChat("system-note", text); },
   });
 
   private modals = new ModalsController({
     getBrains: () => this.brains,
     getActiveBrainId: () => this.activeBrainId,
-    setActiveBrainId: (id) => {
-      this.activeBrainId = id;
-    },
+    setActiveBrainId: (id) => { this.activeBrainId = id; },
     updateHeaderPills: () => this.updateHeaderPills(),
     refreshAll: () => this.refreshAll(),
   });
@@ -70,6 +73,20 @@ class IncodeApp {
       this.unbindViewport?.();
       this.terminal.dispose();
     });
+
+    this.backendMode = await api.getBackendMode();
+    if (this.backendMode === "web") {
+      const webPill = document.getElementById("web-mode-pill")!;
+      webPill.style.display = "inline-flex";
+      const homeUrl = `${showcaseBasePrefix()}/`;
+      webPill.onclick = () => (location.href = homeUrl);
+      const brand = document.querySelector<HTMLElement>(".brand")!;
+      brand.style.cursor = "pointer";
+      brand.title = "Return to Incode IDE Showcase";
+      brand.onclick = () => (location.href = homeUrl);
+      this.terminal.enableWebModeBanner();
+      this.git.enableWebModeHints();
+    }
 
     const [{ workspace }, { recent }] = await Promise.all([
       api.getWorkspace(),
@@ -95,13 +112,13 @@ class IncodeApp {
             <span id="ws-title">Incode IDE</span>
           </div>
           <div class="pill-row">
+            <button id="web-mode-pill" class="pill" style="display:none;" title="Browser Web Mode · Open Incode IDE Showcase &amp; Downloads">Web Mode</button>
             <button id="mode-pill" class="pill">No Repo</button>
             <span id="ctx-pill" class="pill" title="Active context usage">0% ctx</span>
             <button id="brain-pill" class="pill accent">Brain: Gemini Free</button>
             <button id="settings-pill" class="pill">Keys</button>
           </div>
         </header>
-
         <main class="main-area">
           <section id="pane-agent" class="tab-pane active">
             <div class="row" style="padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface);">
@@ -115,9 +132,7 @@ class IncodeApp {
               </select>
             </div>
             <div id="chat-feed" class="scroll-col">
-              <div class="chat-msg system-note">
-                Open a repository in the <b>Git</b> tab (Direct GitHub Zero-Storage or Local libgit2 Clone) and paste your free Google AI Studio key under <b>Keys</b> to begin.
-              </div>
+              <div class="chat-msg system-note">Open a repository in <b>Git</b> (Direct GitHub RAM or Local Mode) and paste your free Google AI Studio key in <b>Keys</b> to begin.</div>
             </div>
             <div class="composer">
               <div class="quick-chips">
@@ -135,9 +150,7 @@ class IncodeApp {
               </div>
             </div>
           </section>
-
           ${CODE_PANE_HTML}
-
           <section id="pane-files" class="tab-pane">
             <div class="col" style="padding: 10px 12px; border-bottom: 1px solid var(--border); background: var(--surface);">
               <div class="row">
@@ -148,11 +161,9 @@ class IncodeApp {
             </div>
             <div id="files-list" class="scroll-col"></div>
           </section>
-
           ${GIT_PANE_HTML}
           ${TERMINAL_PANE_HTML}
         </main>
-
         <nav class="bottom-nav">
           <button class="nav-btn active" data-tab="agent">Agent</button>
           <button class="nav-btn" data-tab="code">Code</button>
@@ -163,7 +174,6 @@ class IncodeApp {
       </div>
       ${MODAL_HTML}
     `;
-
     this.bindShellEvents();
   }
 
@@ -497,10 +507,7 @@ class IncodeApp {
         await api.applyPatch(proposalId);
         applyBtn.remove();
         rejectBtn?.remove();
-        if (badge) {
-          badge.className = "badge";
-          badge.textContent = "Applied";
-        }
+        if (badge) { badge.className = "badge"; badge.textContent = "Applied"; }
         await this.refreshFiles();
       };
     }
@@ -509,10 +516,7 @@ class IncodeApp {
         await api.rejectPatch(proposalId);
         applyBtn?.remove();
         rejectBtn.remove();
-        if (badge) {
-          badge.className = "badge";
-          badge.textContent = "Rejected";
-        }
+        if (badge) { badge.className = "badge"; badge.textContent = "Rejected"; }
       };
     }
     feed.appendChild(card);

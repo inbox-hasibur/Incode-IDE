@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "cd ui && npm ci && npm run build",
+  "outputDirectory": "ui/dist",
+  "rewrites": [
+    { "source": "/", "destination": "/landing.html" },
+    { "source": "/ide", "destination": "/index.html" },
+    { "source": "/ide/(.*)", "destination": "/index.html" },
+    { "source": "/download", "destination": "/landing.html" },
+    { "source": "/incode-ide/assets/(.*)", "destination": "/assets/$1" },
+    { "source": "/incode-ide/favicon.svg", "destination": "/favicon.svg" },
+    { "source": "/incode-ide/incode-preview.svg", "destination": "/incode-preview.svg" },
+    { "source": "/incode-ide", "destination": "/landing.html" },
+    { "source": "/incode-ide/", "destination": "/landing.html" },
+    { "source": "/incode-ide/download", "destination": "/landing.html" },
+    { "source": "/incode-ide/ide", "destination": "/index.html" },
+    { "source": "/incode-ide/ide/(.*)", "destination": "/index.html" }
+  ]
+}

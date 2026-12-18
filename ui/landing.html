@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Incode IDE — Desktop-Grade Agentic Coding. Anywhere.</title>
+    <meta
+      name="description"
+      content="Mobile-first, native-speed Rust + C/C++ Agentic IDE. Swap Gemini Free, OpenRouter, CLI, and offline llama.cpp models without amnesia—on Mobile, Desktop, or free in your Browser."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/landing.css" />
+  </head>
+  <body>
+    <header class="nav-wrap">
+      <nav class="nav">
+        <a class="nav-brand" href="#">
+          <svg class="nav-logo" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+            <defs>
+              <mask id="lp-mark-cut">
+                <rect width="128" height="128" fill="white" />
+                <circle cx="47.03" cy="47.03" r="10" fill="black" />
+              </mask>
+            </defs>
+            <rect x="4" y="4" width="120" height="120" rx="28" fill="#09090B" stroke="#2C2C32" stroke-width="3" />
+            <circle cx="64" cy="64" r="24" stroke="#FFFFFF" stroke-width="11" mask="url(#lp-mark-cut)" />
+            <circle cx="47.03" cy="47.03" r="4.95" fill="#FFFFFF" />
+          </svg>
+          <span>Incode IDE</span>
+        </a>
+
+        <div class="nav-links">
+          <a href="#features">Features</a>
+          <a href="#downloads">Platforms</a>
+          <a href="#architecture-track">Tracks</a>
+          <a id="nav-web-link" href="/ide">Web IDE</a>
+        </div>
+
+        <a id="nav-launch-btn" class="cta primary small" href="/ide">Launch Web IDE</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-glow" aria-hidden="true"></div>
+        <div class="eyebrow">Rust · C Tree-sitter · libgit2 · SQLite FTS5 · CodeMirror 6</div>
+        <h1>Desktop-grade agentic coding. Anywhere.</h1>
+        <p class="hero-sub">
+          Bring any AI brain, keep one local codebase memory across swaps, and edit GitHub repos in RAM or local storage—in your browser, phone, or desktop.
+        </p>
+        <div class="hero-actions">
+          <a id="hero-launch-btn" class="cta primary" href="/ide">Launch Web IDE</a>
+          <a id="hero-dl-btn" class="cta secondary" href="#downloads">Download App</a>
+        </div>
+        <div class="hero-meta">
+          <span>Zero install browser mode</span>
+          <span class="dot">·</span>
+          <span>Google Gemini Free Tier default</span>
+          <span class="dot">·</span>
+          <span>Offline GGUF ready</span>
+        </div>
+      </section>
+
+      <section id="preview" class="section preview-section">
+        <div class="preview-frame">
+          <div class="preview-chrome">
+            <div class="chrome-dots">
+              <span></span><span></span><span></span>
+            </div>
+            <span class="chrome-title">Incode IDE — Decoupled Rust + C Core &amp; Mobile Shell</span>
+            <div class="preview-tabs" role="tablist">
+              <button class="ptab active" data-ptab="overview">Showcase</button>
+              <button class="ptab" data-ptab="swap">Brain Swap</button>
+              <button class="ptab" data-ptab="git">Two-Mode Git</button>
+            </div>
+          </div>
+
+          <div class="preview-body">
+            <div id="pview-overview" class="pview active">
+              <img
+                src="/incode-preview.svg"
+                alt="Incode IDE Mobile Agent UI &amp; Decoupled Rust + C Architecture"
+                class="preview-img"
+              />
+            </div>
+            <div id="pview-swap" class="pview">
+              <div class="spec-grid">
+                <div class="spec-box">
+                  <div class="spec-label">01 · Persistent Knowledge Base</div>
+                  <h4>.agent-context/ + SQLite FTS5</h4>
+                  <p>Tree-sitter AST symbol maps, dependency edges, hybrid RRF vectors, and a compact session ledger live inside the workspace—never inside one vendor chat.</p>
+                </div>
+                <div class="spec-box">
+                  <div class="spec-label">02 · Mid-Task Model Switch</div>
+                  <h4>Gemini Free → Claude / DeepSeek / GGUF</h4>
+                  <p>Tap the Brain pill anytime. <code>ContextCapsule::compile</code> repacks architecture summary, active file lines, dirty diffs, and AST hits to fit the new model's context budget.</p>
+                </div>
+                <div class="spec-box">
+                  <div class="spec-label">03 · Unified Tool Calls</div>
+                  <h4>10 Normalized Tools + Hard Cancel</h4>
+                  <p><code>read_file</code>, <code>apply_diff</code>, <code>search_ast</code>, <code>file_dependencies</code>, and <code>run_terminal</code> execute locally under tiered approval + instant SSE cancellation.</p>
+                </div>
+              </div>
+            </div>
+            <div id="pview-git" class="pview">
+              <div class="spec-grid">
+                <div class="spec-box">
+                  <div class="spec-label">Mode A · Zero Storage</div>
+                  <h4>Direct GitHub Mode (RAM)</h4>
+                  <p>Load full repo trees into <code>RamVfs</code> via REST API, lazily decode only opened blobs, diff edits in memory, and commit atomically through Git Data API—or open local folders in Chrome/Edge Web Mode.</p>
+                </div>
+                <div class="spec-box">
+                  <div class="spec-label">Mode B · Offline PC Workflow</div>
+                  <h4>Local Storage Mode (C libgit2)</h4>
+                  <p>Native shallow/full <code>git clone</code>, branches, fast-forward pulls, workdir diffs, AI 2–5 word commit drafts, and pushes compiled straight into the app via <code>libgit2</code>.</p>
+                </div>
+                <div class="spec-box">
+                  <div class="spec-label">One-Tap Upgrade</div>
+                  <h4>Direct RAM → Local Clone</h4>
+                  <p>Start reviewing a large repository with zero storage, then clone locally in one tap while carrying over every unsaved RAM edit.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="features" class="section">
+        <div class="section-head">
+          <h2>Built like a native workstation. Light enough for your phone.</h2>
+          <p>Zero Electron overhead. Heavy indexing, Git, and execution run in Rust + C/C++—and the browser edition runs the pure Web IDE directly for free.</p>
+        </div>
+        <div class="feature-grid">
+          <article class="fcard">
+            <div class="ftag">Memory</div>
+            <h3>Brain Swap Without Amnesia</h3>
+            <p>Project context lives inside <code>.agent-context/</code> and C SQLite <code>FTS5</code> + Tree-sitter indexes, preserving continuity across Gemini, OpenRouter, CLI, and offline models.</p>
+          </article>
+          <article class="fcard">
+            <div class="ftag">Storage</div>
+            <h3>Direct GitHub + Local libgit2</h3>
+            <p>Work with zero storage in RAM over the GitHub Git Data API, open local folders in browser Web Mode, or run full offline C <code>libgit2</code> clones on native builds.</p>
+          </article>
+          <article class="fcard">
+            <div class="ftag">Editor</div>
+            <h3>Touch-First CodeMirror 6</h3>
+            <p>Monochrome Antigravity syntax highlighting, IME autocorrect suppression, Find-in-File, open tabs, and a soft-keyboard pinned symbol bar via <code>visualViewport</code>.</p>
+          </article>
+          <article class="fcard">
+            <div class="ftag">Offline AI</div>
+            <h3>llama.cpp GGUF Ready</h3>
+            <p>Built-in GGUF model manager and GBNF grammar-constrained <code>&lt;tool_call&gt;</code> parser run small quantized coding models locally without login or internet.</p>
+          </article>
+          <article class="fcard">
+            <div class="ftag">Execution</div>
+            <h3>Real PTY + Pure-Rust SSH</h3>
+            <p>Interactive <code>portable-pty</code> + <code>xterm.js</code> shell, Android <code>PRoot</code> toolchain packs, and pure-Rust <code>russh</code> offload for iOS &amp; Android sandboxes.</p>
+          </article>
+          <article class="fcard">
+            <div class="ftag">Zero Scraping</div>
+            <h3>Official Gemini Free Default</h3>
+            <p>Connects directly to Google AI Studio's free tier with automatic HTTP 429 retry backoff—fast, reliable, and compliant without brittle scraping tunnels.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="downloads" class="section">
+        <div class="section-head dl-head">
+          <div>
+            <h2>Download Incode IDE</h2>
+            <p>Native Tauri 2.0 apps for every platform, backed by hardware Keystore / Keychain isolation.</p>
+          </div>
+          <span id="release-version-pill" class="pill-badge">Checking latest GitHub release...</span>
+        </div>
+
+        <div id="platform-grid" class="platform-grid">
+          <article class="pcard" data-os="windows">
+            <div class="pcard-top">
+              <strong>Windows</strong>
+              <span class="os-badge"></span>
+            </div>
+            <p>.exe / .msi installer (x64)</p>
+            <div class="pcard-meta">Native WebView2 + ConPTY + libgit2</div>
+            <a class="dl-btn" data-dl="windows" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">Download Windows</a>
+          </article>
+
+          <article class="pcard" data-os="macos">
+            <div class="pcard-top">
+              <strong>macOS</strong>
+              <span class="os-badge"></span>
+            </div>
+            <p>.dmg Universal (Apple Silicon &amp; Intel)</p>
+            <div class="pcard-meta">WKWebView + Metal GGUF + Keychain</div>
+            <a class="dl-btn" data-dl="macos" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">Download macOS</a>
+          </article>
+
+          <article class="pcard" data-os="linux">
+            <div class="pcard-top">
+              <strong>Linux</strong>
+              <span class="os-badge"></span>
+            </div>
+            <p>.AppImage / .deb package (x86_64)</p>
+            <p class="pcard-meta">WebKitGTK + openpty + 0600 Vault</p>
+            <a class="dl-btn" data-dl="linux" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">Download Linux</a>
+          </article>
+
+          <article class="pcard" data-os="android">
+            <div class="pcard-top">
+              <strong>Android</strong>
+              <span class="os-badge"></span>
+            </div>
+            <p>.apk ARM64 (Sideload Full &amp; Play Store)</p>
+            <div class="pcard-meta">Keystore AES-GCM · PRoot · Foreground Service</div>
+            <a class="dl-btn" data-dl="android" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">Download APK</a>
+          </article>
+
+          <article class="pcard" data-os="ios">
+            <div class="pcard-top">
+              <strong>iOS / iPadOS</strong>
+              <span class="os-badge"></span>
+            </div>
+            <p>.ipa / TestFlight Preview (ARM64)</p>
+            <div class="pcard-meta">Keychain · Metal GGUF · Pure-Rust SSH Offload</div>
+            <a class="dl-btn" data-dl="ios" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">Get iOS Release</a>
+          </article>
+        </div>
+
+        <p class="dl-note">
+          Prefer zero installation? <a id="inline-launch-link" href="/ide">Open the free Browser Web IDE</a> right now, or view build artifacts on <a href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">GitHub Releases</a>.
+        </p>
+      </section>
+
+      <section id="architecture-track" class="section">
+        <div class="section-head">
+          <h2>Choose the track that fits your device.</h2>
+          <p>Transparent capability boundaries across browser hosting, mobile store sandboxes, and full native releases.</p>
+        </div>
+        <div class="track-grid">
+          <div class="tcard">
+            <h4>Web IDE (Free Vercel Edition)</h4>
+            <ul>
+              <li>Direct GitHub Mode in RAM + atomic remote commits</li>
+              <li>Chrome/Edge Desktop local folder editing (File System Access)</li>
+              <li>Gemini Free &amp; OpenRouter CORS AI tool loops in-browser</li>
+              <li>No native PTY terminal, <code>libgit2</code>, or on-device GGUF compilers</li>
+            </ul>
+          </div>
+          <div class="tcard">
+            <h4>Play Store / App Store App</h4>
+            <ul>
+              <li>Hardware Keystore (Android) / Keychain (iOS) secret isolation</li>
+              <li>Direct GitHub RAM + full offline C <code>libgit2</code> clones</li>
+              <li>On-device <code>llama.cpp</code> NEON / Metal local inference</li>
+              <li>Pure-Rust <code>russh</code> SSH offload for remote sandboxed builds</li>
+            </ul>
+          </div>
+          <div class="tcard">
+            <h4>Full Desktop / Sideload APK</h4>
+            <ul>
+              <li>Everything in Store editions plus native OS PTY shells</li>
+              <li>Android <code>PRoot</code> Linux rootfs (`clang`, `rustc`, `python`, `node`)</li>
+              <li>Local CLI agent subprocesses piped via <code>stdin</code>/<code>stdout</code></li>
+              <li>Tauri IPC isolation (mobile never exposes loopback port 4173)</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        <span>Incode IDE</span>
+        <span class="dot">·</span>
+        <span>Built by <a href="https://github.com/inbox-hasibur" target="_blank" rel="noopener">IncodeBD</a></span>
+        <span class="dot">·</span>
+        <a href="https://github.com/inbox-hasibur/Incode-IDE" target="_blank" rel="noopener">GitHub</a>
+        <span class="dot">·</span>
+        <a href="https://github.com/inbox-hasibur/Incode-IDE/blob/main/docs/architecture.md" target="_blank" rel="noopener">Docs</a>
+        <span class="dot">·</span>
+        <a href="https://github.com/inbox-hasibur/Incode-IDE/blob/main/Cargo.toml" target="_blank" rel="noopener">MIT License</a>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/landing.ts"></script>
+  </body>
+</html>

@@ -68,9 +68,21 @@ export interface GitCallbacks {
  */
 export class GitController {
   private callbacks: GitCallbacks;
+  private webMode = false;
 
   constructor(callbacks: GitCallbacks) {
     this.callbacks = callbacks;
+  }
+
+  enableWebModeHints() {
+    this.webMode = true;
+    const input = document.getElementById("local-path-input") as HTMLInputElement | null;
+    const btn = document.getElementById("open-local-btn") as HTMLButtonElement | null;
+    if (input) {
+      input.placeholder = "Chrome / Edge: click Pick Folder (no text path needed)";
+      input.readOnly = true;
+    }
+    if (btn) btn.textContent = "Pick Folder";
   }
 
   bindControls() {
@@ -257,9 +269,9 @@ export class GitController {
 
   private async handleOpenLocal() {
     const path = (document.getElementById("local-path-input") as HTMLInputElement).value.trim();
-    if (!path) return;
+    if (!this.webMode && !path) return;
     try {
-      const ws = (await api.openLocal(path)).workspace;
+      const ws = (await api.openLocal(path || ".")).workspace;
       this.callbacks.setWorkspace(ws);
       this.callbacks.resetBuffers(ws);
       await this.callbacks.refreshAll();

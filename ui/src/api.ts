@@ -1,5 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { webBackend } from "./webBackend";
+
+export type BackendMode = "tauri" | "bridge" | "web";
 
 export type RepoMode = "direct_git_hub" | "local_storage";
 export type ApprovalPolicy = "auto_apply_edits" | "propose_diffs" | "full_autonomous";
@@ -247,459 +250,692 @@ export interface TerminalConnection {
   close: () => void;
 }
 
+let detectedModePromise: Promise<BackendMode> | null = null;
+
+/**
+ * Resolves the active backend runtime:
+ * - `"tauri"`: Android/iOS/Desktop Tauri 2.0 shell via IPC.
+ * - `"bridge"`: Local Rust `incode-bridge` HTTP/WS server responding to `/api/health`.
+ * - `"web"`: Pure-browser `WebBackend` (static Vercel / browser hosting).
+ */
+export function getBackendMode(): Promise<BackendMode> {
+  if (isTauriRuntime()) return Promise.resolve("tauri");
+  if (!detectedModePromise) {
+    detectedModePromise = (async (): Promise<BackendMode> => {
+      if (new URLSearchParams(location.search).get("mode") === "web") return "web";
+      try {
+        const ctrl = new AbortController();
+        const t = window.setTimeout(() => ctrl.abort(), 1200);
+        const resp = await fetch("/api/health", { signal: ctrl.signal });
+        window.clearTimeout(t);
+        if (!resp.ok) return "web";
+        const ctype = resp.headers.get("content-type") || "";
+        if (!ctype.includes("application/json")) return "web";
+        const data = (await resp.json()) as { ok?: boolean };
+        return data?.ok === true ? "bridge" : "web";
+      } catch {
+        return "web";
+      }
+    })();
+  }
+  return detectedModePromise;
+}
+
+export function showcaseBasePrefix(): string {
+  return location.pathname.startsWith("/incode-ide") ? "/incode-ide" : "";
+}
+
+async function route<T>(handlers: {
+  tauri: () => Promise<T>;
+  bridge: () => Promise<T>;
+  web: () => T | Promise<T>;
+}): Promise<T> {
+  const mode = await getBackendMode();
+  if (mode === "tauri") return handlers.tauri();
+  if (mode === "web") return await handlers.web();
+  return handlers.bridge();
+}
+
 export const api = {
-  getWorkspace: async () =>
-    isTauriRuntime()
-      ? { workspace: await invoke<WorkspaceInfo | null>("workspace_info") }
-      : requestJson<{ workspace: WorkspaceInfo | null }>("/api/workspace"),
+  getBackendMode,
 
-  recentWorkspaces: async () =>
-    isTauriRuntime()
-      ? { recent: await invoke<RecentWorkspace[]>("recent_workspaces") }
-      : requestJson<{ recent: RecentWorkspace[] }>("/api/workspace/recent"),
+  getWorkspace: () =>
+    route({
+      tauri: async () => ({ workspace: await invoke<WorkspaceInfo | null>("workspace_info") }),
+      bridge: () => requestJson<{ workspace: WorkspaceInfo | null }>("/api/workspace"),
+      web: () => webBackend.getWorkspace(),
+    }),
 
-  restoreLastWorkspace: async () =>
-    isTauriRuntime()
-      ? { workspace: await invoke<WorkspaceInfo | null>("restore_last_workspace") }
-      : requestJson<{ workspace: WorkspaceInfo | null }>("/api/workspace/restore-last", {
+  recentWorkspaces: () =>
+    route({
+      tauri: async () => ({ recent: await invoke<RecentWorkspace[]>("recent_workspaces") }),
+      bridge: () => requestJson<{ recent: RecentWorkspace[] }>("/api/workspace/recent"),
+      web: () => webBackend.recentWorkspaces(),
+    }),
+
+  restoreLastWorkspace: () =>
+    route({
+      tauri: async () => ({ workspace: await invoke<WorkspaceInfo | null>("restore_last_workspace") }),
+      bridge: () =>
+        requestJson<{ workspace: WorkspaceInfo | null }>("/api/workspace/restore-last", {
           method: "POST",
         }),
+      web: () => webBackend.restoreLastWorkspace(),
+    }),
 
-  openLocal: async (path: string) =>
-    isTauriRuntime()
-      ? { workspace: await invoke<WorkspaceInfo>("open_local_workspace", { path }) }
-      : requestJson<{ workspace: WorkspaceInfo }>("/api/workspace/open-local", {
+  openLocal: (path: string) =>
+    route({
+      tauri: async () => ({ workspace: await invoke<WorkspaceInfo>("open_local_workspace", { path }) }),
+      bridge: () =>
+        requestJson<{ workspace: WorkspaceInfo }>("/api/workspace/open-local", {
           method: "POST",
           body: JSON.stringify({ path }),
         }),
+      web: () => webBackend.openLocal(),
+    }),
 
-  openGitHub: async (payload: {
+  openGitHub: (payload: {
     owner: string;
     repo: string;
     branch?: string;
     local_clone: boolean;
     shallow: boolean;
   }) =>
-    isTauriRuntime()
-      ? {
-          workspace: await invoke<WorkspaceInfo>("open_github_repo", {
-            owner: payload.owner,
-            repo: payload.repo,
-            branch: payload.branch ?? null,
-            localClone: payload.local_clone,
-            shallow: payload.shallow,
-          }),
-        }
-      : requestJson<{ workspace: WorkspaceInfo }>("/api/workspace/open-github", {
+    route({
+      tauri: async () => ({
+        workspace: await invoke<WorkspaceInfo>("open_github_repo", {
+          owner: payload.owner,
+          repo: payload.repo,
+          branch: payload.branch ?? null,
+          localClone: payload.local_clone,
+          shallow: payload.shallow,
+        }),
+      }),
+      bridge: () =>
+        requestJson<{ workspace: WorkspaceInfo }>("/api/workspace/open-github", {
           method: "POST",
           body: JSON.stringify(payload),
         }),
+      web: () => webBackend.openGitHub(payload),
+    }),
 
-  upgradeToLocal: async () =>
-    isTauriRuntime()
-      ? { workspace: await invoke<WorkspaceInfo>("upgrade_direct_to_local") }
-      : requestJson<{ workspace: WorkspaceInfo }>("/api/workspace/upgrade-local", { method: "POST" }),
+  upgradeToLocal: () =>
+    route({
+      tauri: async () => ({ workspace: await invoke<WorkspaceInfo>("upgrade_direct_to_local") }),
+      bridge: () =>
+        requestJson<{ workspace: WorkspaceInfo }>("/api/workspace/upgrade-local", { method: "POST" }),
+      web: () => {
+        throw new Error("Local Git clones require the Desktop or Android Incode IDE app.");
+      },
+    }),
 
-  listFiles: async () =>
-    isTauriRuntime()
-      ? { files: await invoke<FileEntry[]>("list_files") }
-      : requestJson<{ files: FileEntry[] }>("/api/files"),
+  listFiles: () =>
+    route({
+      tauri: async () => ({ files: await invoke<FileEntry[]>("list_files") }),
+      bridge: () => requestJson<{ files: FileEntry[] }>("/api/files"),
+      web: () => webBackend.listFiles(),
+    }),
 
-  readFile: async (path: string) => {
-    if (isTauriRuntime()) {
-      const [content, symbols] = await Promise.all([
-        invoke<string>("read_file", { path }),
-        invoke<AstSymbol[]>("file_symbols", { path }).catch(() => []),
-      ]);
-      return { path, content, symbols };
-    }
-    return requestJson<{ path: string; content: string; symbols: AstSymbol[] }>(
-      `/api/files/read?path=${encodeURIComponent(path)}`
-    );
-  },
+  readFile: (path: string) =>
+    route({
+      tauri: async () => {
+        const [content, symbols] = await Promise.all([
+          invoke<string>("read_file", { path }),
+          invoke<AstSymbol[]>("file_symbols", { path }).catch(() => []),
+        ]);
+        return { path, content, symbols };
+      },
+      bridge: () =>
+        requestJson<{ path: string; content: string; symbols: AstSymbol[] }>(
+          `/api/files/read?path=${encodeURIComponent(path)}`
+        ),
+      web: () => webBackend.readFile(path),
+    }),
 
-  writeFile: async (path: string, content: string) =>
-    isTauriRuntime()
-      ? { ok: true, symbols: await invoke<AstSymbol[]>("write_file", { path, content }) }
-      : requestJson<{ ok: boolean; symbols: AstSymbol[] }>("/api/files/write", {
+  writeFile: (path: string, content: string) =>
+    route({
+      tauri: async () => ({ ok: true, symbols: await invoke<AstSymbol[]>("write_file", { path, content }) }),
+      bridge: () =>
+        requestJson<{ ok: boolean; symbols: AstSymbol[] }>("/api/files/write", {
           method: "POST",
           body: JSON.stringify({ path, content }),
         }),
+      web: () => webBackend.writeFile(path, content),
+    }),
 
-  deleteFile: async (path: string) => {
-    if (isTauriRuntime()) {
-      await invoke("delete_file", { path });
-      return { ok: true };
-    }
-    return requestJson<{ ok: boolean }>("/api/files/delete", {
-      method: "POST",
-      body: JSON.stringify({ path }),
-    });
-  },
+  deleteFile: (path: string) =>
+    route({
+      tauri: async () => {
+        await invoke("delete_file", { path });
+        return { ok: true };
+      },
+      bridge: () =>
+        requestJson<{ ok: boolean }>("/api/files/delete", {
+          method: "POST",
+          body: JSON.stringify({ path }),
+        }),
+      web: () => webBackend.deleteFile(path),
+    }),
 
-  searchText: async (q: string) =>
-    isTauriRuntime()
-      ? { matches: await invoke<TextMatch[]>("search_text", { query: q, limit: 40 }) }
-      : requestJson<{ matches: TextMatch[] }>(`/api/files/search?q=${encodeURIComponent(q)}`),
+  searchText: (q: string) =>
+    route({
+      tauri: async () => ({ matches: await invoke<TextMatch[]>("search_text", { query: q, limit: 40 }) }),
+      bridge: () => requestJson<{ matches: TextMatch[] }>(`/api/files/search?q=${encodeURIComponent(q)}`),
+      web: () => webBackend.searchText(q),
+    }),
 
-  revertFile: async (path: string) => {
-    if (isTauriRuntime()) {
-      const content = await invoke<string>("revert_file", { path });
-      const symbols = await invoke<AstSymbol[]>("file_symbols", { path }).catch(() => []);
-      return { path, content, symbols };
-    }
-    return requestJson<{ path: string; content: string; symbols: AstSymbol[] }>(
-      "/api/files/revert",
-      { method: "POST", body: JSON.stringify({ path }) }
-    );
-  },
+  revertFile: (path: string) =>
+    route({
+      tauri: async () => {
+        const content = await invoke<string>("revert_file", { path });
+        const symbols = await invoke<AstSymbol[]>("file_symbols", { path }).catch(() => []);
+        return { path, content, symbols };
+      },
+      bridge: () =>
+        requestJson<{ path: string; content: string; symbols: AstSymbol[] }>("/api/files/revert", {
+          method: "POST",
+          body: JSON.stringify({ path }),
+        }),
+      web: () => webBackend.revertFile(path),
+    }),
 
-  fileEdges: async (path: string) =>
-    isTauriRuntime()
-      ? { edges: await invoke<AstEdge[]>("file_edges", { path }) }
-      : requestJson<{ edges: AstEdge[] }>(`/api/index/edges?path=${encodeURIComponent(path)}`),
+  fileEdges: (path: string) =>
+    route({
+      tauri: async () => ({ edges: await invoke<AstEdge[]>("file_edges", { path }) }),
+      bridge: () => requestJson<{ edges: AstEdge[] }>(`/api/index/edges?path=${encodeURIComponent(path)}`),
+      web: () => webBackend.fileEdges(),
+    }),
 
-  searchSymbols: async (q: string) =>
-    isTauriRuntime()
-      ? { symbols: await invoke<IndexedSymbol[]>("search_symbols", { query: q, limit: 30 }) }
-      : requestJson<{ symbols: IndexedSymbol[] }>(`/api/index/hybrid?q=${encodeURIComponent(q)}`),
+  searchSymbols: (q: string) =>
+    route({
+      tauri: async () => ({ symbols: await invoke<IndexedSymbol[]>("search_symbols", { query: q, limit: 30 }) }),
+      bridge: () => requestJson<{ symbols: IndexedSymbol[] }>(`/api/index/hybrid?q=${encodeURIComponent(q)}`),
+      web: () => webBackend.searchSymbols(q),
+    }),
 
-  rebuildIndex: async () =>
-    isTauriRuntime()
-      ? { stats: await invoke<unknown>("index_workspace") }
-      : requestJson<{ stats: unknown }>("/api/index/rebuild", { method: "POST" }),
+  rebuildIndex: () =>
+    route({
+      tauri: async () => ({ stats: await invoke<unknown>("index_workspace") }),
+      bridge: () => requestJson<{ stats: unknown }>("/api/index/rebuild", { method: "POST" }),
+      web: () => webBackend.rebuildIndex(),
+    }),
 
-  getContext: async () =>
-    isTauriRuntime()
-      ? { context: await invoke<AgentContextSnapshot>("context_snapshot") }
-      : requestJson<{ context: AgentContextSnapshot }>("/api/context"),
+  getContext: () =>
+    route({
+      tauri: async () => ({ context: await invoke<AgentContextSnapshot>("context_snapshot") }),
+      bridge: () => requestJson<{ context: AgentContextSnapshot }>("/api/context"),
+      web: () => webBackend.getContext(),
+    }),
 
-  gitStatus: async () =>
-    isTauriRuntime()
-      ? { entries: await invoke<GitStatusEntry[]>("git_status") }
-      : requestJson<{ entries: GitStatusEntry[] }>("/api/git/status"),
+  gitStatus: () =>
+    route({
+      tauri: async () => ({ entries: await invoke<GitStatusEntry[]>("git_status") }),
+      bridge: () => requestJson<{ entries: GitStatusEntry[] }>("/api/git/status"),
+      web: () => webBackend.gitStatus(),
+    }),
 
-  gitDiff: async () =>
-    isTauriRuntime()
-      ? { diff: await invoke<string>("git_diff_text") }
-      : requestJson<{ diff: string }>("/api/git/diff"),
+  gitDiff: () =>
+    route({
+      tauri: async () => ({ diff: await invoke<string>("git_diff_text") }),
+      bridge: () => requestJson<{ diff: string }>("/api/git/diff"),
+      web: () => webBackend.gitDiff(),
+    }),
 
-  gitBranches: async () =>
-    isTauriRuntime()
-      ? { branches: await invoke<GitBranchInfo[]>("git_branches") }
-      : requestJson<{ branches: GitBranchInfo[] }>("/api/git/branches"),
+  gitBranches: () =>
+    route({
+      tauri: async () => ({ branches: await invoke<GitBranchInfo[]>("git_branches") }),
+      bridge: () => requestJson<{ branches: GitBranchInfo[] }>("/api/git/branches"),
+      web: () => webBackend.gitBranches(),
+    }),
 
-  gitCheckout: async (branch: string, create = false) =>
-    isTauriRuntime()
-      ? { workspace: await invoke<WorkspaceInfo>("git_checkout", { branch, create }) }
-      : requestJson<{ workspace: WorkspaceInfo }>("/api/git/checkout", {
+  gitCheckout: (branch: string, create = false) =>
+    route({
+      tauri: async () => ({ workspace: await invoke<WorkspaceInfo>("git_checkout", { branch, create }) }),
+      bridge: () =>
+        requestJson<{ workspace: WorkspaceInfo }>("/api/git/checkout", {
           method: "POST",
           body: JSON.stringify({ branch, create }),
         }),
+      web: () => webBackend.gitCheckout(branch),
+    }),
 
-  gitPull: async () =>
-    isTauriRuntime()
-      ? { message: await invoke<string>("git_pull") }
-      : requestJson<{ message: string }>("/api/git/pull", { method: "POST" }),
+  gitPull: () =>
+    route({
+      tauri: async () => ({ message: await invoke<string>("git_pull") }),
+      bridge: () => requestJson<{ message: string }>("/api/git/pull", { method: "POST" }),
+      web: () => webBackend.gitPull(),
+    }),
 
-  gitCommits: async () =>
-    isTauriRuntime()
-      ? { commits: await invoke<GitCommitSummary[]>("git_recent_commits") }
-      : requestJson<{ commits: GitCommitSummary[] }>("/api/git/commits"),
+  gitCommits: () =>
+    route({
+      tauri: async () => ({ commits: await invoke<GitCommitSummary[]>("git_recent_commits") }),
+      bridge: () => requestJson<{ commits: GitCommitSummary[] }>("/api/git/commits"),
+      web: () => webBackend.gitCommits(),
+    }),
 
-  gitCommit: async (message: string, target_branch?: string, push = false) =>
-    isTauriRuntime()
-      ? {
-          message: await invoke<string>("git_commit_and_push", {
-            message,
-            targetBranch: target_branch ?? null,
-            push,
-          }),
-        }
-      : requestJson<{ message: string }>("/api/git/commit", {
+  gitCommit: (message: string, target_branch?: string, push = false) =>
+    route({
+      tauri: async () => ({
+        message: await invoke<string>("git_commit_and_push", {
+          message,
+          targetBranch: target_branch ?? null,
+          push,
+        }),
+      }),
+      bridge: () =>
+        requestJson<{ message: string }>("/api/git/commit", {
           method: "POST",
           body: JSON.stringify({ message, target_branch, push }),
         }),
+      web: () => webBackend.gitCommit(message, target_branch),
+    }),
 
-  gitCommitDraft: async () =>
-    isTauriRuntime()
-      ? { message: await invoke<string>("git_commit_draft") }
-      : requestJson<{ message: string }>("/api/git/commit-draft"),
+  gitCommitDraft: () =>
+    route({
+      tauri: async () => ({ message: await invoke<string>("git_commit_draft") }),
+      bridge: () => requestJson<{ message: string }>("/api/git/commit-draft"),
+      web: () => webBackend.gitCommitDraft(),
+    }),
 
-  oauthStart: async (client_id: string) =>
-    isTauriRuntime()
-      ? invoke<DeviceFlowStart>("oauth_device_start", { clientId: client_id })
-      : requestJson<DeviceFlowStart>("/api/git/oauth/start", {
+  oauthStart: (client_id: string) =>
+    route({
+      tauri: () => invoke<DeviceFlowStart>("oauth_device_start", { clientId: client_id }),
+      bridge: () =>
+        requestJson<DeviceFlowStart>("/api/git/oauth/start", {
           method: "POST",
           body: JSON.stringify({ client_id }),
         }),
+      web: () => {
+        throw new Error("GitHub OAuth Device Flow requires the Desktop/Mobile app (CORS). Paste a GitHub PAT above in Browser Web Mode.");
+      },
+    }),
 
-  oauthPoll: async (client_id: string, device_code: string) =>
-    isTauriRuntime()
-      ? invoke<OAuthPollResult>("oauth_device_poll", { clientId: client_id, deviceCode: device_code })
-      : requestJson<OAuthPollResult>("/api/git/oauth/poll", {
+  oauthPoll: (client_id: string, device_code: string) =>
+    route({
+      tauri: () =>
+        invoke<OAuthPollResult>("oauth_device_poll", { clientId: client_id, deviceCode: device_code }),
+      bridge: () =>
+        requestJson<OAuthPollResult>("/api/git/oauth/poll", {
           method: "POST",
           body: JSON.stringify({ client_id, device_code }),
         }),
+      web: () => {
+        throw new Error("GitHub OAuth Device Flow requires the Desktop/Mobile app.");
+      },
+    }),
 
-  listBrains: async () => {
-    if (isTauriRuntime()) {
-      const [active_brain_id, profiles] = await invoke<[string, BrainProfile[]]>("list_brains");
-      return { active_brain_id, profiles };
-    }
-    return requestJson<{ active_brain_id: string; profiles: BrainProfile[] }>("/api/brains");
-  },
+  listBrains: () =>
+    route({
+      tauri: async () => {
+        const [active_brain_id, profiles] = await invoke<[string, BrainProfile[]]>("list_brains");
+        return { active_brain_id, profiles };
+      },
+      bridge: () => requestJson<{ active_brain_id: string; profiles: BrainProfile[] }>("/api/brains"),
+      web: () => webBackend.listBrains(),
+    }),
 
-  selectBrain: async (brain_id: string) =>
-    isTauriRuntime()
-      ? { active: await invoke<BrainProfile>("select_brain", { brainId: brain_id }) }
-      : requestJson<{ active: BrainProfile }>("/api/brains/select", {
+  selectBrain: (brain_id: string) =>
+    route({
+      tauri: async () => ({ active: await invoke<BrainProfile>("select_brain", { brainId: brain_id }) }),
+      bridge: () =>
+        requestJson<{ active: BrainProfile }>("/api/brains/select", {
           method: "POST",
           body: JSON.stringify({ brain_id }),
         }),
+      web: () => webBackend.selectBrain(brain_id),
+    }),
 
-  upsertBrain: async (profile: BrainProfile) => {
-    if (isTauriRuntime()) {
-      await invoke("upsert_brain", { profile });
-      return { ok: true };
-    }
-    return requestJson<{ ok: boolean }>("/api/brains/upsert", {
-      method: "POST",
-      body: JSON.stringify(profile),
-    });
-  },
+  upsertBrain: (profile: BrainProfile) =>
+    route({
+      tauri: async () => {
+        await invoke("upsert_brain", { profile });
+        return { ok: true };
+      },
+      bridge: () =>
+        requestJson<{ ok: boolean }>("/api/brains/upsert", {
+          method: "POST",
+          body: JSON.stringify(profile),
+        }),
+      web: () => webBackend.upsertBrain(profile),
+    }),
 
-  setSecret: async (key: string, value: string) => {
-    if (isTauriRuntime()) {
-      await invoke("set_secret", { key, value });
-      return { ok: true };
-    }
-    return requestJson<{ ok: boolean }>("/api/secrets", {
-      method: "POST",
-      body: JSON.stringify({ key, value }),
-    });
-  },
+  setSecret: (key: string, value: string) =>
+    route({
+      tauri: async () => {
+        await invoke("set_secret", { key, value });
+        return { ok: true };
+      },
+      bridge: () =>
+        requestJson<{ ok: boolean }>("/api/secrets", {
+          method: "POST",
+          body: JSON.stringify({ key, value }),
+        }),
+      web: () => webBackend.setSecret(key, value),
+    }),
 
-  secretStatus: async () =>
-    isTauriRuntime()
-      ? { status: await invoke<SecretStatus>("secret_status") }
-      : requestJson<{ status: SecretStatus }>("/api/secrets/status"),
+  secretStatus: () =>
+    route({
+      tauri: async () => ({ status: await invoke<SecretStatus>("secret_status") }),
+      bridge: () => requestJson<{ status: SecretStatus }>("/api/secrets/status"),
+      web: () => webBackend.secretStatus(),
+    }),
 
-  runPrompt: async (prompt: string, active_file?: string, cursor_line?: number) =>
-    isTauriRuntime()
-      ? {
-          reply: await invoke<string>("run_agent_prompt", {
-            prompt,
-            activeFile: active_file ?? null,
-            cursorLine: cursor_line ?? null,
-          }),
-        }
-      : requestJson<{ reply: string }>("/api/agent/prompt", {
+  runPrompt: (prompt: string, active_file?: string, cursor_line?: number) =>
+    route({
+      tauri: async () => ({
+        reply: await invoke<string>("run_agent_prompt", {
+          prompt,
+          activeFile: active_file ?? null,
+          cursorLine: cursor_line ?? null,
+        }),
+      }),
+      bridge: () =>
+        requestJson<{ reply: string }>("/api/agent/prompt", {
           method: "POST",
           body: JSON.stringify({ prompt, active_file, cursor_line }),
         }),
+      web: () => webBackend.runPrompt(prompt, active_file),
+    }),
 
-  cancelAgent: async () =>
-    isTauriRuntime()
-      ? { cancelled: await invoke<boolean>("cancel_agent") }
-      : requestJson<{ cancelled: boolean }>("/api/agent/cancel", { method: "POST" }),
+  cancelAgent: () =>
+    route({
+      tauri: async () => ({ cancelled: await invoke<boolean>("cancel_agent") }),
+      bridge: () => requestJson<{ cancelled: boolean }>("/api/agent/cancel", { method: "POST" }),
+      web: () => webBackend.cancelAgent(),
+    }),
 
-  applyPatch: async (proposal_id: string) =>
-    isTauriRuntime()
-      ? { report: await invoke<DiffReport>("apply_pending_patch", { proposalId: proposal_id }) }
-      : requestJson<{ report: DiffReport }>("/api/agent/apply-patch", {
+  applyPatch: (proposal_id: string) =>
+    route({
+      tauri: async () => ({
+        report: await invoke<DiffReport>("apply_pending_patch", { proposalId: proposal_id }),
+      }),
+      bridge: () =>
+        requestJson<{ report: DiffReport }>("/api/agent/apply-patch", {
           method: "POST",
           body: JSON.stringify({ proposal_id }),
         }),
+      web: () => webBackend.applyPatch(proposal_id),
+    }),
 
-  rejectPatch: async (proposal_id: string) =>
-    isTauriRuntime()
-      ? { rejected: await invoke<boolean>("reject_pending_patch", { proposalId: proposal_id }) }
-      : requestJson<{ rejected: boolean }>("/api/agent/reject-patch", {
+  rejectPatch: (proposal_id: string) =>
+    route({
+      tauri: async () => ({
+        rejected: await invoke<boolean>("reject_pending_patch", { proposalId: proposal_id }),
+      }),
+      bridge: () =>
+        requestJson<{ rejected: boolean }>("/api/agent/reject-patch", {
           method: "POST",
           body: JSON.stringify({ proposal_id }),
         }),
+      web: () => webBackend.rejectPatch(proposal_id),
+    }),
 
-  pendingPatches: async () =>
-    isTauriRuntime()
-      ? { patches: await invoke<PendingPatch[]>("pending_patches") }
-      : requestJson<{ patches: PendingPatch[] }>("/api/agent/pending-patches"),
+  pendingPatches: () =>
+    route({
+      tauri: async () => ({ patches: await invoke<PendingPatch[]>("pending_patches") }),
+      bridge: () => requestJson<{ patches: PendingPatch[] }>("/api/agent/pending-patches"),
+      web: () => webBackend.pendingPatches(),
+    }),
 
-  chatHistory: async () =>
-    isTauriRuntime()
-      ? { history: await invoke<ChatMessage[]>("chat_history") }
-      : requestJson<{ history: ChatMessage[] }>("/api/agent/history"),
+  chatHistory: () =>
+    route({
+      tauri: async () => ({ history: await invoke<ChatMessage[]>("chat_history") }),
+      bridge: () => requestJson<{ history: ChatMessage[] }>("/api/agent/history"),
+      web: () => webBackend.chatHistory(),
+    }),
 
-  clearChatHistory: async () => {
-    if (isTauriRuntime()) {
-      await invoke("clear_chat_history");
-      return { ok: true };
-    }
-    return requestJson<{ ok: boolean }>("/api/agent/clear", { method: "POST" });
-  },
+  clearChatHistory: () =>
+    route({
+      tauri: async () => {
+        await invoke("clear_chat_history");
+        return { ok: true };
+      },
+      bridge: () => requestJson<{ ok: boolean }>("/api/agent/clear", { method: "POST" }),
+      web: () => webBackend.clearChatHistory(),
+    }),
 
-  rollback: async () =>
-    isTauriRuntime()
-      ? { reverted_path: await invoke<string | null>("rollback_snapshot") }
-      : requestJson<{ reverted_path: string | null }>("/api/agent/rollback", { method: "POST" }),
+  rollback: () =>
+    route({
+      tauri: async () => ({ reverted_path: await invoke<string | null>("rollback_snapshot") }),
+      bridge: () => requestJson<{ reverted_path: string | null }>("/api/agent/rollback", { method: "POST" }),
+      web: () => webBackend.rollback(),
+    }),
 
-  setPolicy: async (policy: ApprovalPolicy) => {
-    if (isTauriRuntime()) {
-      await invoke("set_approval_policy", { policy });
-      return { ok: true };
-    }
-    return requestJson<{ ok: boolean }>("/api/agent/policy", {
-      method: "POST",
-      body: JSON.stringify({ policy }),
-    });
-  },
+  setPolicy: (policy: ApprovalPolicy) =>
+    route({
+      tauri: async () => {
+        await invoke("set_approval_policy", { policy });
+        return { ok: true };
+      },
+      bridge: () =>
+        requestJson<{ ok: boolean }>("/api/agent/policy", {
+          method: "POST",
+          body: JSON.stringify({ policy }),
+        }),
+      web: () => webBackend.setPolicy(policy),
+    }),
 
-  ggufCatalog: async () =>
-    isTauriRuntime()
-      ? { models: await invoke<GgufModelSpec[]>("gguf_catalog") }
-      : requestJson<{ models: GgufModelSpec[] }>("/api/models/gguf"),
+  ggufCatalog: () =>
+    route({
+      tauri: async () => ({ models: await invoke<GgufModelSpec[]>("gguf_catalog") }),
+      bridge: () => requestJson<{ models: GgufModelSpec[] }>("/api/models/gguf"),
+      web: () => ({ models: [] as GgufModelSpec[] }),
+    }),
 
-  ggufInstalled: async () =>
-    isTauriRuntime()
-      ? { installed: await invoke<InstalledGgufModel[]>("gguf_installed") }
-      : requestJson<{ installed: InstalledGgufModel[] }>("/api/models/gguf/installed"),
+  ggufInstalled: () =>
+    route({
+      tauri: async () => ({ installed: await invoke<InstalledGgufModel[]>("gguf_installed") }),
+      bridge: () => requestJson<{ installed: InstalledGgufModel[] }>("/api/models/gguf/installed"),
+      web: () => ({ installed: [] as InstalledGgufModel[] }),
+    }),
 
-  ggufDownload: async (url: string, filename: string, expected_sha256?: string) =>
-    isTauriRuntime()
-      ? (() =>
-          invoke<[InstalledGgufModel, string]>("gguf_download", {
-            url,
-            filename,
-            expectedSha256: expected_sha256 ?? null,
-          }).then(([installed, sha256]) => ({ installed, sha256 })))()
-      : requestJson<{ installed: InstalledGgufModel; sha256: string }>("/api/models/gguf/download", {
+  ggufDownload: (url: string, filename: string, expected_sha256?: string) =>
+    route({
+      tauri: async () => {
+        const [installed, sha256] = await invoke<[InstalledGgufModel, string]>("gguf_download", {
+          url,
+          filename,
+          expectedSha256: expected_sha256 ?? null,
+        });
+        return { installed, sha256 };
+      },
+      bridge: () =>
+        requestJson<{ installed: InstalledGgufModel; sha256: string }>("/api/models/gguf/download", {
           method: "POST",
           body: JSON.stringify({ url, filename, expected_sha256 }),
         }),
+      web: () => {
+        throw new Error("GGUF local model downloads require the Desktop/Android Incode IDE app.");
+      },
+    }),
 
-  ggufDelete: async (filename: string) =>
-    isTauriRuntime()
-      ? { deleted: await invoke<boolean>("gguf_delete", { filename }) }
-      : requestJson<{ deleted: boolean }>("/api/models/gguf/delete", {
+  ggufDelete: (filename: string) =>
+    route({
+      tauri: async () => ({ deleted: await invoke<boolean>("gguf_delete", { filename }) }),
+      bridge: () =>
+        requestJson<{ deleted: boolean }>("/api/models/gguf/delete", {
           method: "POST",
           body: JSON.stringify({ filename }),
         }),
+      web: () => ({ deleted: false }),
+    }),
 
-  llamaStatus: async () =>
-    isTauriRuntime()
-      ? { status: await invoke<LlamaServerStatus>("llama_status") }
-      : requestJson<{ status: LlamaServerStatus }>("/api/models/llama/status"),
+  llamaStatus: () =>
+    route({
+      tauri: async () => ({ status: await invoke<LlamaServerStatus>("llama_status") }),
+      bridge: () => requestJson<{ status: LlamaServerStatus }>("/api/models/llama/status"),
+      web: () => ({
+        status: { running: false, model_filename: null, port: 8080, base_url: null, pid: null, binary_found: false },
+      }),
+    }),
 
-  llamaStart: async (filename: string, port = 8080, ctx_size = 16384) =>
-    isTauriRuntime()
-      ? {
-          status: await invoke<LlamaServerStatus>("llama_start", {
-            filename,
-            port,
-            ctxSize: ctx_size,
-          }),
-        }
-      : requestJson<{ status: LlamaServerStatus }>("/api/models/llama/start", {
+  llamaStart: (filename: string, port = 8080, ctx_size = 16384) =>
+    route({
+      tauri: async () => ({
+        status: await invoke<LlamaServerStatus>("llama_start", { filename, port, ctxSize: ctx_size }),
+      }),
+      bridge: () =>
+        requestJson<{ status: LlamaServerStatus }>("/api/models/llama/start", {
           method: "POST",
           body: JSON.stringify({ filename, port, ctx_size }),
         }),
+      web: () => {
+        throw new Error("On-device llama.cpp requires the Desktop/Android Incode IDE app.");
+      },
+    }),
 
-  llamaStop: async () =>
-    isTauriRuntime()
-      ? { stopped: await invoke<boolean>("llama_stop") }
-      : requestJson<{ stopped: boolean }>("/api/models/llama/stop", { method: "POST" }),
+  llamaStop: () =>
+    route({
+      tauri: async () => ({ stopped: await invoke<boolean>("llama_stop") }),
+      bridge: () => requestJson<{ stopped: boolean }>("/api/models/llama/stop", { method: "POST" }),
+      web: () => ({ stopped: false }),
+    }),
 
-  runtimeCapabilities: async () =>
-    isTauriRuntime()
-      ? { capabilities: await invoke<RuntimeCapabilities>("runtime_capabilities") }
-      : requestJson<{ capabilities: RuntimeCapabilities }>("/api/runtime/capabilities"),
+  runtimeCapabilities: () =>
+    route({
+      tauri: async () => ({ capabilities: await invoke<RuntimeCapabilities>("runtime_capabilities") }),
+      bridge: () => requestJson<{ capabilities: RuntimeCapabilities }>("/api/runtime/capabilities"),
+      web: () => ({
+        capabilities: {
+          os: "browser",
+          arch: "wasm/js",
+          has_git: false,
+          has_ssh: false,
+          has_proot: false,
+          has_python: false,
+          has_node: false,
+          has_rustc: false,
+          has_clang: false,
+          has_llama_server: false,
+        },
+      }),
+    }),
 
-  toolchains: async () =>
-    isTauriRuntime()
-      ? { toolchains: await invoke<ToolchainPack[]>("toolchains") }
-      : requestJson<{ toolchains: ToolchainPack[] }>("/api/runtime/toolchains"),
+  toolchains: () =>
+    route({
+      tauri: async () => ({ toolchains: await invoke<ToolchainPack[]>("toolchains") }),
+      bridge: () => requestJson<{ toolchains: ToolchainPack[] }>("/api/runtime/toolchains"),
+      web: () => ({ toolchains: [] as ToolchainPack[] }),
+    }),
 
-  toolchainInstalled: async () =>
-    isTauriRuntime()
-      ? { installed: await invoke<InstalledToolchain[]>("toolchain_installed") }
-      : requestJson<{ installed: InstalledToolchain[] }>("/api/runtime/toolchains/installed"),
+  toolchainInstalled: () =>
+    route({
+      tauri: async () => ({ installed: await invoke<InstalledToolchain[]>("toolchain_installed") }),
+      bridge: () => requestJson<{ installed: InstalledToolchain[] }>("/api/runtime/toolchains/installed"),
+      web: () => ({ installed: [] as InstalledToolchain[] }),
+    }),
 
-  toolchainInstall: async (pack_id: string, url: string, expected_sha256?: string) =>
-    isTauriRuntime()
-      ? {
-          installed: await invoke<InstalledToolchain>("toolchain_install", {
-            packId: pack_id,
-            url,
-            expectedSha256: expected_sha256 ?? null,
-          }),
-        }
-      : requestJson<{ installed: InstalledToolchain }>("/api/runtime/toolchains/install", {
+  toolchainInstall: (pack_id: string, url: string, expected_sha256?: string) =>
+    route({
+      tauri: async () => ({
+        installed: await invoke<InstalledToolchain>("toolchain_install", {
+          packId: pack_id,
+          url,
+          expectedSha256: expected_sha256 ?? null,
+        }),
+      }),
+      bridge: () =>
+        requestJson<{ installed: InstalledToolchain }>("/api/runtime/toolchains/install", {
           method: "POST",
           body: JSON.stringify({ pack_id, url, expected_sha256 }),
         }),
+      web: () => {
+        throw new Error("Android PRoot toolchains require the Android APK.");
+      },
+    }),
 
-  toolchainRemove: async (pack_id: string) =>
-    isTauriRuntime()
-      ? { removed: await invoke<boolean>("toolchain_remove", { packId: pack_id }) }
-      : requestJson<{ removed: boolean }>("/api/runtime/toolchains/remove", {
+  toolchainRemove: (pack_id: string) =>
+    route({
+      tauri: async () => ({ removed: await invoke<boolean>("toolchain_remove", { packId: pack_id }) }),
+      bridge: () =>
+        requestJson<{ removed: boolean }>("/api/runtime/toolchains/remove", {
           method: "POST",
           body: JSON.stringify({ pack_id }),
         }),
+      web: () => ({ removed: false }),
+    }),
 
-  listSshTargets: async () => {
-    if (isTauriRuntime()) {
-      const [active_ssh_target_id, targets] = await invoke<[string | null, RemoteSshTarget[]]>(
-        "list_ssh_targets"
-      );
-      return { active_ssh_target_id, targets };
-    }
-    return requestJson<{ active_ssh_target_id: string | null; targets: RemoteSshTarget[] }>(
-      "/api/runtime/ssh"
-    );
-  },
+  listSshTargets: () =>
+    route({
+      tauri: async () => {
+        const [active_ssh_target_id, targets] = await invoke<[string | null, RemoteSshTarget[]]>(
+          "list_ssh_targets"
+        );
+        return { active_ssh_target_id, targets };
+      },
+      bridge: () =>
+        requestJson<{ active_ssh_target_id: string | null; targets: RemoteSshTarget[] }>("/api/runtime/ssh"),
+      web: () => ({ active_ssh_target_id: null, targets: [] as RemoteSshTarget[] }),
+    }),
 
-  upsertSshTarget: async (target: RemoteSshTarget) => {
-    if (isTauriRuntime()) {
-      await invoke("upsert_ssh_target", { target });
-      return { ok: true };
-    }
-    return requestJson<{ ok: boolean }>("/api/runtime/ssh", {
-      method: "POST",
-      body: JSON.stringify(target),
-    });
-  },
+  upsertSshTarget: (target: RemoteSshTarget) =>
+    route({
+      tauri: async () => {
+        await invoke("upsert_ssh_target", { target });
+        return { ok: true };
+      },
+      bridge: () =>
+        requestJson<{ ok: boolean }>("/api/runtime/ssh", {
+          method: "POST",
+          body: JSON.stringify(target),
+        }),
+      web: () => {
+        throw new Error("Pure-Rust SSH offload requires the Desktop/Mobile Incode IDE app.");
+      },
+    }),
 
-  selectRuntime: async (ssh_target_id: string | null) =>
-    isTauriRuntime()
-      ? {
-          active: await invoke<string>("select_execution_target", {
-            sshTargetId: ssh_target_id,
-          }),
-        }
-      : requestJson<{ active: string }>("/api/runtime/select", {
+  selectRuntime: (ssh_target_id: string | null) =>
+    route({
+      tauri: async () => ({
+        active: await invoke<string>("select_execution_target", { sshTargetId: ssh_target_id }),
+      }),
+      bridge: () =>
+        requestJson<{ active: string }>("/api/runtime/select", {
           method: "POST",
           body: JSON.stringify({ ssh_target_id }),
         }),
+      web: () => ({ active: "browser" }),
+    }),
 
   subscribeAgentEvents: (onEvent: (ev: AgentEvent) => void): (() => void) => {
+    let disposed = false;
+    let cleanup: (() => void) | null = null;
+
     if (isTauriRuntime()) {
-      let unlisten: (() => void) | null = null;
       void listen<AgentEvent>("agent-event", (event) => onEvent(event.payload)).then((fn) => {
-        unlisten = fn;
+        if (disposed) fn();
+        else cleanup = fn;
       });
-      return () => unlisten?.();
+      return () => {
+        disposed = true;
+        cleanup?.();
+      };
     }
-    const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${proto}//${location.host}/ws/agent`);
-    ws.onmessage = (msg) => onEvent(JSON.parse(msg.data) as AgentEvent);
-    return () => ws.close();
+
+    void getBackendMode().then((mode) => {
+      if (disposed) return;
+      if (mode === "web") {
+        cleanup = webBackend.subscribe(onEvent);
+      } else {
+        const proto = location.protocol === "https:" ? "wss:" : "ws:";
+        const ws = new WebSocket(`${proto}//${location.host}/ws/agent`);
+        ws.onmessage = (msg) => onEvent(JSON.parse(msg.data) as AgentEvent);
+        cleanup = () => ws.close();
+      }
+    });
+
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
   },
 
   connectTerminal: async (
     onOutput: (chunk: string) => void,
     onState: (msg: string) => void
   ): Promise<TerminalConnection> => {
-    if (isTauriRuntime()) {
+    const mode = await getBackendMode();
+    if (mode === "tauri") {
       const sessionId = await invoke<string>("terminal_spawn");
       const unlisten = await listen<{ session_id: string; data: string }>(
         "terminal-output",
@@ -718,6 +954,17 @@ export const api = {
           void invoke("terminal_kill", { sessionId });
           onState("\r\n[PTY disconnected]\r\n");
         },
+      };
+    }
+
+    if (mode === "web") {
+      onState(
+        "\r\n[Browser Web Mode] Native PTY shells & compilers require the Desktop or Android app.\r\n"
+      );
+      return {
+        send: () => {},
+        resize: () => {},
+        close: () => {},
       };
     }
 

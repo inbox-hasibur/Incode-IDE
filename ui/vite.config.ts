@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
 export default defineConfig({
@@ -7,12 +8,18 @@ export default defineConfig({
       "/api": "http://127.0.0.1:4173",
       "/ws": {
         target: "ws://127.0.0.1:4173",
-        ws: true
-      }
-    }
+        ws: true,
+      },
+    },
   },
   build: {
     outDir: "dist",
-    emptyOutDir: true
-  }
+    emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        main: resolve(__dirname, "index.html"),
+        landing: resolve(__dirname, "landing.html"),
+      },
+    },
+  },
 });
