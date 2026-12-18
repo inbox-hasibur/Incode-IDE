@@ -71,7 +71,8 @@ export interface GitBranchInfo {
 
 export interface GitCommitSummary {
   sha: string;
-  summary: string;
+  short_sha: string;
+  message: string;
   author: string;
   timestamp: number;
 }
@@ -187,6 +188,7 @@ export type OAuthPollResult =
 
 export type AgentEvent =
   | { type: "turn_started"; turn_id: string; provider: string; capsule_tokens: number }
+  | { type: "usage_updated"; input_tokens: number; output_tokens: number; context_window: number }
   | { type: "reasoning_delta"; text: string }
   | { type: "text_delta"; text: string }
   | { type: "tool_started"; call_id: string; name: string; arguments: unknown }

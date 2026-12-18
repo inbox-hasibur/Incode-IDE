@@ -20,6 +20,8 @@ jobs:
         working-directory: ui
       - run: npm run build
         working-directory: ui
+      - name: Verify documentation & codebase-map sync
+        run: node scripts/check-docs-sync.mjs
 
   rust-core-tests:
     needs: ui-build

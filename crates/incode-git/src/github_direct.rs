@@ -1,4 +1,4 @@
-use crate::types::GitHubRepoMeta;
+use crate::types::{GitCommitSummary, GitHubRepoMeta};
 use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -161,6 +161,57 @@ impl DirectGitHubClient {
         let url = format!("{}/repos/{owner}/{repo}/branches?per_page=100", self.api_base);
         let items: Vec<BranchItem> = self.send_json(self.http.get(url)).await?;
         Ok(items.into_iter().map(|b| b.name).collect())
+    }
+
+    pub async fn list_commits(
+        &self,
+        owner: &str,
+        repo: &str,
+        branch: &str,
+        limit: usize,
+    ) -> Result<Vec<GitCommitSummary>> {
+        #[derive(Deserialize)]
+        struct CommitAuthor {
+            #[serde(default)]
+            name: String,
+        }
+        #[derive(Deserialize)]
+        struct CommitInner {
+            message: String,
+            author: Option<CommitAuthor>,
+        }
+        #[derive(Deserialize)]
+        struct CommitListItem {
+            sha: String,
+            commit: CommitInner,
+        }
+
+        let per_page = limit.clamp(1, 50);
+        let url = format!(
+            "{}/repos/{owner}/{repo}/commits?sha={branch}&per_page={per_page}",
+            self.api_base
+        );
+        let items: Vec<CommitListItem> = self.send_json(self.http.get(url)).await?;
+        Ok(items
+            .into_iter()
+            .map(|c| {
+                let short_sha: String = c.sha.chars().take(7).collect();
+                let first_line = c.commit.message.lines().next().unwrap_or("").trim().to_string();
+                let author = c
+                    .commit
+                    .author
+                    .map(|a| a.name)
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| "GitHub".into());
+                GitCommitSummary {
+                    sha: c.sha,
+                    short_sha,
+                    message: first_line,
+                    author,
+                    timestamp: 0,
+                }
+            })
+            .collect())
     }
 
     /// Loads the recursive Git tree manifest into a RAM-backed `RamVfs` with zero disk clone.

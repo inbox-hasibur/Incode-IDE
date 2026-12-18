@@ -44,7 +44,7 @@
 - [~] **INC-101** (`P0`, `repo`) **Initialize Cargo Workspace & Tauri 2.0 Mobile Project**
   - Created 6 workspace crates (`incode-core`, `incode-providers`, `incode-git`, `incode-index`, `incode-runtime`, `incode-bridge`), `src-tauri/` (`58` commands), `native/` templates, and `ui/`. *(Host workspace + Tauri shell verified; `cargo tauri android init` pending local SDK.)*
 - [x] **INC-102** (`P0`, `ui`) **Responsive Mobile IDE Shell & Navigation**
-  - Monochrome Antigravity theme (`#141416`, `#1b1b1e`, `#f4f4f5`) with bottom tab bar (**Agent**, **Code**, **Files**, **Git**, **Term**), 3-column desktop/tablet split (`@media (min-width: 960px)`), topbar repo/mode/brain pills, and 1-tap Recent Repositories.
+  - Monochrome Antigravity theme (`#141416`, `#1b1b1e`, `#f4f4f5`) with bottom tab bar (**Agent**, **Code**, **Files**, **Git**, **Term**), 3-column desktop/tablet split (`@media (min-width: 960px)`), topbar repo/mode/brain pills + live `#ctx-pill` context usage percentage, and 1-tap Recent Repositories.
 - [x] **INC-103** (`P0`, `ui`) **CodeMirror 6 Touch Editor & Keyboard Accessory Bar**
   - Monochrome syntax highlighting (`@lezer/highlight`), `Mod-s` save & `Ctrl/Cmd+Enter` agent shortcuts, `Revert` discard button, AST symbol + dependency count dropdown, and pinned touch accessory bar (`Tab`, `{}`, `()`, `[]`, `=>`, `;`, `/`, `Undo`, `Redo`).
 
@@ -53,8 +53,8 @@
   - Async `RamVfs` + `LocalVfs` supporting `list_files`, `read_file`, `write_file`, `delete_file`, `revert_file`, `dirty_changes`, and `search_text`, wired to UI `+` create, `x` delete, `Revert`, and combined Files AST + Full-Text search.
 - [~] **INC-105** (`P0`, `src-tauri`) **Secure Credential Vault (Keystore / Keychain)**
   - Implemented `ConfigVault` (`config.json` + `0600` `vault.json`), safe boolean `secret_status` badges (`Configured` / `Not Set`), GitHub OAuth Device Flow, and Android Keystore AES-256-GCM Kotlin bridge (`native/android/IncodeVaultPlugin.kt`); Android/iOS binding init pending mobile SDK.
-- [x] **INC-106** (`P0`, `incode-git`) **Direct GitHub Mode — Tree & Lazy Blob Loader**
-  - Recursive Git Tree API loader (`GET /repos/{owner}/{repo}/git/trees/{sha}?recursive=1`) with lazy base64 blob caching into `RamVfs`.
+- [x] **INC-106** (`P0`, `incode-git`) **Direct GitHub Mode — Tree, Commits & Lazy Blob Loader**
+  - Recursive Git Tree API loader (`GET /repos/{owner}/{repo}/git/trees/{sha}?recursive=1`), remote branch commit history (`DirectGitHubClient::list_commits`), and lazy base64 blob caching into `RamVfs`.
 - [x] **INC-107** (`P0`, `incode-git`) **Direct GitHub Mode — Diff View & Remote Branch Commit**
   - Unified diffs (`similar`) comparing dirty RAM buffers against base SHAs + atomic remote commits via GitHub Git Data API (Blobs -> Tree -> Commit -> Update Ref).
 
@@ -149,5 +149,5 @@
   - `SpeechRecognition` Voice-to-Prompt (`Mic`), slash chips (`/arch`, `/diff`, `/review`, `/fix`, `/test`), AI commit draft (`Draft`), and `Mod-s` / `Ctrl+Enter` shortcuts.
 - [x] **INC-603** (`P1`, `incode-core` / `ci`) **Automated Test Suite & Mocked Integration Harness**
   - **23 integration tests** covering VFS/Revert, `SecretRedactor`, Brain Swap & `chat_history.json` persistence, cooperative turn cancellation, `ProposeDiffs` rejection, Tree-sitter AST + dependency edges + SQLite hybrid search, Direct GitHub & OAuth mocks, `libgit2` pull/push, Gemini 429 retry + OpenRouter SSE mocks, CLI piping, GGUF SHA-256 manager, `portable-pty`, `PRootBootstrapManager`, `RemoteSshExecutor`, recent workspaces, secret status, runtime capabilities, and Axum routes.
-- [x] **INC-604** (`P2`, `ci`) **CI/CD Build & Release Pipeline**
-  - `.github/workflows/ci.yml` running UI build, Rust+C tests, `incode-tauri` check, and Android NDK `arm64-v8a` cross-compile checks.
+- [x] **INC-604** (`P2`, `ci`) **CI/CD Build, Docs Sync & Release Pipeline**
+  - `.github/workflows/ci.yml` running `scripts/check-docs-sync.mjs`, UI build, Rust+C tests, `incode-tauri` check, and Android NDK `arm64-v8a` cross-compile checks.

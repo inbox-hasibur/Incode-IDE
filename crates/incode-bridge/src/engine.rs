@@ -610,18 +610,23 @@ impl AppEngine {
     }
 
     pub async fn git_recent_commits(&self) -> Result<Vec<GitCommitSummary>> {
-        let guard = self.workspace.read().await;
-        let ws = guard
-            .as_ref()
-            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
-        match ws.mode {
-            RepoMode::DirectGitHub => Ok(Vec::new()),
+        let (mode, repo_ref, local_path) = {
+            let guard = self.workspace.read().await;
+            let ws = guard
+                .as_ref()
+                .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+            (ws.mode, ws.repo_ref.clone(), ws.local_path.clone())
+        };
+        match mode {
+            RepoMode::DirectGitHub => {
+                let rr = repo_ref.ok_or_else(|| IncodeError::Git("missing GitHub ref".into()))?;
+                let tok = self.github_token.read().await.clone();
+                let client = DirectGitHubClient::new(tok)?;
+                client.list_commits(&rr.owner, &rr.repo, &rr.branch, 15).await
+            }
             RepoMode::LocalStorage => {
-                let dir = ws
-                    .local_path
-                    .as_ref()
-                    .ok_or_else(|| IncodeError::Git("missing local path".into()))?;
-                LocalGitEngine::recent_commits(dir, 15)
+                let dir = local_path.ok_or_else(|| IncodeError::Git("missing local path".into()))?;
+                LocalGitEngine::recent_commits(&dir, 15)
             }
         }
     }

@@ -52,10 +52,10 @@ Incode-IDE/
 │   │   ├── src/
 │   │   │   ├── lib.rs
 │   │   │   ├── types.rs                    # RepoMode, GitHubRepoRef, GitStatusEntry, GitBranchInfo, GitCommitSummary
-│   │   │   ├── github_direct.rs            # DirectGitHubClient, GitHubBlobLoader, atomic Git Data API commit
+│   │   │   ├── github_direct.rs            # DirectGitHubClient, GitHubBlobLoader, list_commits, Git Data API commit
 │   │   │   ├── github_oauth.rs             # GitHubDeviceFlowClient (OAuth Device Flow start & poll)
 │   │   │   └── local_git.rs                # LocalGitEngine (clone/fetch/pull/commit/push), materialize_direct_to_local
-│   │   └── tests/git_tests.rs              # 3 tests: GitHub mock commit, bare-repo libgit2 pull/push, OAuth mock
+│   │   └── tests/git_tests.rs              # 3 tests: GitHub mock commit/commits, bare-repo libgit2 pull/push, OAuth mock
 │   │
 │   ├── incode-providers/                   # Swappable AI brain implementations, GGUF manager & registry
 │   │   ├── Cargo.toml
@@ -97,6 +97,9 @@ Incode-IDE/
 │       ├── CMakeLists.txt                  # NDK/desktop CMake linking optional llama.cpp static target
 │       ├── incode_llama_bridge.h           # C ABI declarations (incode_llama_backend_caps, is_linked)
 │       └── incode_llama_bridge.cpp         # Native capability report + llama.cpp link hook
+│
+├── scripts/                                # Repository automation & CI verification scripts
+│   └── check-docs-sync.mjs                 # Verifies file tree, Tauri command count, changelog & backlog sync
 │
 ├── src-tauri/                              # Tauri 2.0 Mobile + Desktop shell
 │   ├── Cargo.toml                          # Crate types: staticlib, cdylib, rlib
@@ -175,7 +178,7 @@ flowchart TD
   - `ContextCapsule::compile`: packs system instructions, `architecture_md`, `session_ledger_md`, active file window (`extract_cursor_window`, +/-120 lines around `cursor_line`), dirty change list, `git_summary_txt`, and `ast_hits` under `token_budget` (`~chars / 4`).
 - **`agent.rs` (`AgentSession`):**
   - `notify_brain_swap`, `clear_history`: updates `active_provider_label`, logs Brain Swap entries in `session_ledger.md`, clears chat/patches via `clear_history` while keeping `architecture.md`, and emits `AgentEvent::BrainSwapped`.
-  - `run_user_prompt` & `cancel_turn`: scrubs user prompt, appends to `history`, builds `ContextCapsule` (`budget = (context_window / 3).clamp(1500, 16_000)`), runs up to `max_steps` ReAct iterations calling `model.stream_completion` (interruptible via `cancel_turn` / `AtomicBool` + `Notify`), records assistant messages + tool results, executes tools (`read_file`, `apply_diff`, `write_file`, `list_dir`, `search_text`, `search_ast`, `git_diff`, `run_terminal`), enforces `ApprovalPolicy` (`ProposeDiffs` queues `PendingPatch`; `AutoApplyEdits` writes immediately with `FileSnapshot`; `FullAutonomous` also permits `run_terminal`), and appends turn summary to `session_ledger.md`.
+  - `run_user_prompt` & `cancel_turn`: scrubs user prompt, appends to `history`, builds `ContextCapsule` (`budget = (context_window / 3).clamp(1500, 16_000)`), emits live `AgentEvent::UsageUpdated` (`input_tokens`, `output_tokens`, `context_window`), runs up to `max_steps` ReAct iterations calling `model.stream_completion` (interruptible via `cancel_turn` / `AtomicBool` + `Notify`), records assistant messages + tool results, executes tools (`read_file`, `apply_diff`, `write_file`, `list_dir`, `search_text`, `search_ast`, `git_diff`, `run_terminal`), enforces `ApprovalPolicy` (`ProposeDiffs` queues `PendingPatch`; `AutoApplyEdits` writes immediately with `FileSnapshot`; `FullAutonomous` also permits `run_terminal`), and appends turn summary to `session_ledger.md`.
 
 ### 3.2 `crates/incode-index`
 - **`parser.rs`:** `parse_source(path, source)` dispatches by file extension (`.rs`, `.tsx`, `.ts`, `.js`/`.jsx`/`.mjs`, `.py`, `.c`/`.h`) to native C Tree-sitter grammars and walks all AST nodes collecting `AstSymbol` (`kind`, `name`, `signature`, `start_line`, `end_line`) and `AstEdge` (`use` / `import` / `include`).
@@ -191,6 +194,7 @@ flowchart TD
 ### 3.3 `crates/incode-git`
 - **`github_direct.rs` (`DirectGitHubClient`):**
   - `load_into_ram_vfs`: `GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1` -> filters `type == "blob"` -> seeds `RamVfs` with `GitHubBlobLoader` (decodes base64 blobs lazily on `read_file`).
+  - `list_commits`: `GET /repos/{owner}/{repo}/commits?sha={branch}&per_page={limit}` mapping commit SHAs, messages, and authors into `GitCommitSummary`.
   - `commit_ram_changes`: requires `token`, gathers `ram_vfs.dirty_changes()`, executes Git Data API sequence (`GET ref` -> `GET commit` -> `POST blobs` -> `POST trees` -> `POST commits` -> `PATCH ref` or `POST refs` for new branch), then calls `ram_vfs.commit_overlay`.
 - **`github_oauth.rs` (`GitHubDeviceFlowClient`):** Implements GitHub OAuth Device Flow (`start_device_flow` -> `poll_access_token` handling `Pending`, `SlowDown`, `Authorized`, `Expired`, `Denied`).
 - **`local_git.rs` (`LocalGitEngine`):**
@@ -293,7 +297,7 @@ flowchart TD
   - Dual transport layer: detects `isTauriRuntime()` (`"__TAURI_INTERNALS__" in window`) to route calls automatically via `@tauri-apps/api/core` `invoke` & `@tauri-apps/api/event` `listen`, or falls back seamlessly to `fetch("/api/...")` + WebSockets (`/ws/agent`, `/ws/terminal`) when running via `incode-bridge` or Vite dev server.
 - **`ui/src/main.ts` (`IncodeApp`):**
   - **State:** `activeTab` (`agent` | `code` | `files` | `git` | `terminal`), `workspace`, `brains`, `activeBrainId`, `files`, `activeFilePath`, `activeFileDirty`, `currentSymbols`, `editorView` (CodeMirror 6), `terminal` + `fitAddon` (xterm.js), `termConn`, `streamingMsgEl`.
-  - **Theme & Features:** Strict Antigravity-aligned monochrome charcoal palette (`ui/src/styles.css`, CodeMirror 6 `HighlightStyle` via `@lezer/highlight`, monochrome `xterm.js`, `Incode IDE` topbar branding with padded orbit-dot mark, and 3-column `@media (min-width: 960px)` split layout on tablets/desktops), Stop/Cancel, Clear chat & Voice-to-Prompt (`SpeechRecognition`), `Ctrl/Cmd+Enter` submit & `Ctrl/Cmd+S` save shortcuts, persisted chat & pending diff restoration, Diff Card Apply/Reject buttons, file create/delete/revert + dependency count & combined AST/Full-Text search, Custom Brain Builder, Key Vault status badges + Gemini Free onboarding guide, GitHub OAuth Device Flow, 1-tap Recent Repositories, Recent Commits viewer, Branch/Pull/Commit-Draft + push confirmation controls, Remote SSH + host capability badges + PRoot toolchain install/remove controls, GGUF manager, and live `FitAddon` PTY resize syncing.
+  - **Theme & Features:** Strict Antigravity-aligned monochrome charcoal palette (`ui/src/styles.css`, CodeMirror 6 `HighlightStyle` via `@lezer/highlight`, monochrome `xterm.js`, `Incode IDE` topbar branding with padded orbit-dot mark, live `#ctx-pill` token % meter, and 3-column `@media (min-width: 960px)` split layout on tablets/desktops), Stop/Cancel, Clear chat & Voice-to-Prompt (`SpeechRecognition`), `Ctrl/Cmd+Enter` submit & `Ctrl/Cmd+S` save shortcuts, persisted chat & pending diff restoration, Diff Card Apply/Reject buttons, file create/delete/revert + dependency count & combined AST/Full-Text search, Custom Brain Builder, Key Vault status badges + Gemini Free onboarding guide, GitHub OAuth Device Flow, 1-tap Recent Repositories, Recent Commits viewer (both Local & Direct GitHub mode), Branch/Pull/Commit-Draft + push confirmation controls, Remote SSH + host capability badges + PRoot toolchain install/remove controls, GGUF manager, and live `FitAddon` PTY resize syncing.
 
 ---
 

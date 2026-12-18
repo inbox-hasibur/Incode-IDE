@@ -179,6 +179,11 @@ pub enum AgentEvent {
         provider: String,
         capsule_tokens: usize,
     },
+    UsageUpdated {
+        input_tokens: usize,
+        output_tokens: usize,
+        context_window: usize,
+    },
     ReasoningDelta {
         text: String,
     },
@@ -531,6 +536,13 @@ impl AgentSession {
                 capsule_tokens: capsule.estimated_tokens,
             })
             .await;
+        let _ = event_tx
+            .send(AgentEvent::UsageUpdated {
+                input_tokens: capsule.estimated_tokens,
+                output_tokens: 0,
+                context_window: model.context_window_tokens(),
+            })
+            .await;
 
         let has_terminal = self.terminal_runner.read().await.is_some();
         let tools = canonical_tools(has_terminal);
@@ -560,6 +572,7 @@ impl AgentSession {
             let mut step_text = String::new();
             let mut step_tools = Vec::new();
 
+            let ctx_win = model.context_window_tokens();
             let stream_fut = model.stream_completion(req, stream_tx);
             let collect_fut = async {
                 while let Some(ev) = stream_rx.recv().await {
@@ -574,7 +587,16 @@ impl AgentSession {
                         ModelStreamEvent::ToolCall(tc) => {
                             step_tools.push(tc);
                         }
-                        ModelStreamEvent::Usage(_) | ModelStreamEvent::Finished => {}
+                        ModelStreamEvent::Usage(u) => {
+                            let _ = event_tx
+                                .send(AgentEvent::UsageUpdated {
+                                    input_tokens: u.input_tokens,
+                                    output_tokens: u.output_tokens,
+                                    context_window: ctx_win,
+                                })
+                                .await;
+                        }
+                        ModelStreamEvent::Finished => {}
                     }
                 }
             };

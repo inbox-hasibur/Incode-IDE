@@ -85,6 +85,7 @@ class IncodeApp {
           </div>
           <div class="pill-row">
             <button id="mode-pill" class="pill">No Repo</button>
+            <span id="ctx-pill" class="pill" title="Active context usage">0% ctx</span>
             <button id="brain-pill" class="pill accent">Brain: Gemini Free</button>
             <button id="settings-pill" class="pill">Keys</button>
           </div>
@@ -877,7 +878,7 @@ class IncodeApp {
             .slice(0, 8)
             .map(
               (c) =>
-                `<div class="list-item"><span style="overflow:hidden;text-overflow:ellipsis;"><b>${this.escapeHtml(c.sha)}</b> ${this.escapeHtml(c.summary)}</span><span class="badge">${this.escapeHtml(c.author)}</span></div>`
+                `<div class="list-item"><span style="overflow:hidden;text-overflow:ellipsis;"><b>${this.escapeHtml(c.short_sha)}</b> ${this.escapeHtml(c.message)}</span><span class="badge">${this.escapeHtml(c.author)}</span></div>`
             )
             .join("")
         : "";
@@ -938,6 +939,14 @@ class IncodeApp {
     if (ev.type === "turn_started") {
       this.appendChat("system-note", `${ev.provider} · Context Capsule: ~${ev.capsule_tokens} tokens`);
       this.streamingMsgEl = this.appendChat("assistant", "");
+    } else if (ev.type === "usage_updated") {
+      const total = ev.input_tokens + ev.output_tokens;
+      const pct = ev.context_window > 0 ? Math.min(100, Math.round((total / ev.context_window) * 100)) : 0;
+      const ctxPill = document.getElementById("ctx-pill");
+      if (ctxPill) {
+        ctxPill.textContent = `${pct}% · ${(total / 1000).toFixed(1)}k`;
+        ctxPill.title = `${ev.input_tokens} in / ${ev.output_tokens} out of ${ev.context_window} tokens`;
+      }
     } else if (ev.type === "text_delta") {
       if (!this.streamingMsgEl) this.streamingMsgEl = this.appendChat("assistant", "");
       this.streamingMsgEl.textContent = (this.streamingMsgEl.textContent ?? "") + ev.text;

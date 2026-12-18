@@ -62,6 +62,17 @@ async fn start_mock_github() -> (String, Arc<MockGitHubState>) {
             }),
         )
         .route(
+            "/repos/{owner}/{repo}/commits",
+            get(|| async {
+                Json(json!([
+                    {
+                        "sha": "commit_head_1_abcdef",
+                        "commit": { "message": "Initial mobile commit\nbody", "author": { "name": "Hasibur" } }
+                    }
+                ]))
+            }),
+        )
+        .route(
             "/repos/{owner}/{repo}/git/blobs",
             post(|| async { Json(json!({ "sha": "blob_new_123" })) }),
         )
@@ -108,6 +119,15 @@ async fn direct_github_mode_loads_edits_and_commits_in_ram() {
         .await
         .unwrap();
     assert!(!truncated);
+
+    let commits = client
+        .list_commits("inbox-hasibur", "Incode-IDE", "main", 5)
+        .await
+        .unwrap();
+    assert_eq!(commits.len(), 1);
+    assert_eq!(commits[0].short_sha, "commit_");
+    assert_eq!(commits[0].message, "Initial mobile commit");
+    assert_eq!(commits[0].author, "Hasibur");
 
     let content = vfs.read_file("src/main.rs").await.unwrap();
     assert!(content.contains("v1"));
