@@ -68,33 +68,40 @@ Incode-IDE/
 │   │   │   └── registry.rs                 # ProviderRegistry, BrainProfile, ProviderKind
 │   │   └── tests/provider_tests.rs         # 4 tests: fallback parser, Gemini+OpenRouter SSE, CLI pipe, GGUF verify
 │   │
-│   ├── incode-runtime/                     # Command runner, portable-pty OS PTY sessions, Android PRoot & SSH specs
+│   ├── incode-runtime/                     # Command runner, portable-pty OS PTY sessions, Android PRoot & SSH runner
 │   │   ├── Cargo.toml
 │   │   ├── src/
 │   │   │   ├── lib.rs
-│   │   │   ├── runner.rs                   # LocalShellExecutor, TerminalSessionManager (ConPTY/openpty + resize)
-│   │   │   └── proot.rs                    # PRootConfig, available_toolchains, RemoteSshTarget
-│   │   └── tests/runtime_tests.rs          # 3 tests: shell execution, PRoot binds, ConPTY/openpty resize & echo
+│   │   │   ├── runner.rs                   # LocalShellExecutor, run_captured_command, TerminalSessionManager
+│   │   │   ├── proot.rs                    # PRootConfig, PRootBootstrapManager (SHA-256), available_toolchains
+│   │   │   └── ssh.rs                      # RemoteSshExecutor (OpenSSH BatchMode TerminalRunner)
+│   │   └── tests/runtime_tests.rs          # 5 tests: shell, PRoot binds & bootstrap, ConPTY/openpty, SSH escaping
 │   │
 │   └── incode-bridge/                      # Shared AppEngine + vault + Axum HTTP/WS server serving UI
 │       ├── Cargo.toml
 │       ├── src/
 │       │   ├── lib.rs
-│       │   ├── engine.rs                   # AppEngine, ActiveWorkspace, WorkspaceInfo, OAuth/GGUF/Git orchestration
+│       │   ├── engine.rs                   # AppEngine, ActiveWorkspace, WorkspaceInfo, OAuth/GGUF/SSH/Git/AI
 │       │   ├── server.rs                   # Axum router (/api/*, /ws/agent, /ws/terminal + resize, ServeDir)
-│       │   ├── vault.rs                    # ConfigVault (config.json preferences + 0600 vault.json secrets)
+│       │   ├── vault.rs                    # ConfigVault (config.json + SSH targets + 0600 vault.json secrets)
 │       │   └── main.rs                     # Standalone binary entrypoint (127.0.0.1:4173)
-│       └── tests/bridge_tests.rs           # 1 test: open-local -> AST/hybrid search -> brain swap & persistence
+│       └── tests/bridge_tests.rs           # 1 test: open-local -> AST/hybrid search -> brain & SSH persistence
+│
+├── native/                                 # Platform-native mobile bridge templates
+│   ├── README.md                           # Android init & integration checklist
+│   └── android/
+│       ├── IncodeAgentService.kt           # Android ForegroundService for background loops/builds
+│       └── IncodeVaultPlugin.kt            # Android Keystore AES-256-GCM secret vault bridge
 │
 ├── src-tauri/                              # Tauri 2.0 Mobile + Desktop shell
 │   ├── Cargo.toml                          # Crate types: staticlib, cdylib, rlib
 │   ├── build.rs                            # tauri_build::build()
 │   ├── tauri.conf.json                     # frontendDist=../ui/dist, devUrl=http://localhost:5173
 │   ├── capabilities/default.json           # core:default permissions
-│   ├── icons/                              # 32x32.png, 128x128.png, icon.png, icon.ico
+│   ├── icons/                              # 32x32.png, 128x128.png, icon.png, icon.ico (Incode orbit-dot mark)
 │   └── src/
 │       ├── main.rs                         # Desktop binary -> incode_tauri_lib::run()
-│       └── lib.rs                          # #[cfg_attr(mobile, tauri::mobile_entry_point)] + 41 #[tauri::command]s
+│       └── lib.rs                          # #[cfg_attr(mobile, tauri::mobile_entry_point)] + 50 #[tauri::command]s
 │
 └── ui/                                     # Mobile-first TypeScript + CodeMirror 6 + xterm.js + Tauri IPC frontend
     ├── package.json                        # Vite 6, TypeScript 5.8, @tauri-apps/api, CodeMirror 6, xterm.js
@@ -197,14 +204,15 @@ flowchart TD
 - **`runner.rs`:**
   - `LocalShellExecutor`: runs `powershell -NoLogo -NoProfile -Command` (Windows) or `/bin/sh -c` (Unix) or `PRootConfig` args, enforces `timeout_secs`, caps combined `stdout+stderr` to `12_000` trailing chars.
   - `TerminalSessionManager`: allocates OS PTY (`portable-pty`: ConPTY on Windows, `openpty` on Unix/Android, unsupported error on iOS) with dedicated reader/writer threads, supports `resize(session_id, cols, rows)`, `send_input`, `subscribe`, and `kill`.
-- **`proot.rs`:** `PRootConfig::build_command_args` builds `-0 -r <rootfs> -b /dev -b /proc -b <ws>:/workspace -w /workspace /bin/sh -lc <cmd>`, `available_toolchains()` returns Python, Node.js, Clang/LLVM, and Rust ARM64 pack metadata.
+- **`proot.rs`:** `PRootConfig::build_command_args` builds `-0 -r <rootfs> -b /dev -b /proc -b <ws>:/workspace -w /workspace /bin/sh -lc <cmd>`, `available_toolchains()` returns Python, Node.js, Clang/LLVM, and Rust ARM64 pack metadata, and `PRootBootstrapManager` handles streaming downloads, SHA-256 verification, `toolchains.json` state, and pack removal.
+- **`ssh.rs` (`RemoteSshExecutor`):** Implements `TerminalRunner` over OpenSSH (`BatchMode=yes`, `ConnectTimeout=10`, flag-injection validation, POSIX single-quoted `cd` + command) for iOS and heavy Android build offloads.
 
 ### 3.6 `crates/incode-bridge` & `src-tauri`
-- **`vault.rs` (`ConfigVault`):** Persists non-secret config (`config.json`: active brain, custom profiles, OAuth client ID) and app-private secrets (`vault.json` with `0600` on Unix) under `data_dir`.
+- **`vault.rs` (`ConfigVault`):** Persists non-secret config (`config.json`: active brain, custom profiles, OAuth client ID, SSH targets, active SSH ID) and app-private secrets (`vault.json` with `0600` on Unix) under `data_dir`.
 - **`engine.rs` (`AppEngine`):**
   - Holds `data_dir`, `vault`, `workspace: Arc<RwLock<Option<ActiveWorkspace>>>`, `providers`, `github_token`, `terminal_mgr`, and `event_tx: broadcast::Sender<AgentEvent>`.
-  - Local repos clone into `<data_dir>/repos/<owner>__<repo>`; Direct GitHub `.agent-context/` persists under `<data_dir>/contexts/<owner>__<repo>`.
-  - Note on `select_brain`: acquires write lock on `providers` to select and build `model`, releases lock, persists active brain ID to `ConfigVault`, then calls `session.notify_brain_swap` forwarding emitted `mpsc` events into `self.event_tx`.
+  - Local repos clone into `<data_dir>/repos/<owner>__<repo>`; Direct GitHub `.agent-context/` persists under `<data_dir>/contexts/<owner>__<repo>` alongside `.agent-context/chat_history.json` (up to 60 turns).
+  - Supports AI-drafted 2–5 word commit titles (`generate_commit_message` with deterministic fallback), `delete_file`, `reject_pending_patch`, `PRootBootstrapManager` pack operations, and dynamic `select_execution_target` switching between local shell and `RemoteSshExecutor`.
 - **`server.rs` HTTP & WebSocket Endpoints:**
 
 | Method & Path | Handler (`server.rs`) | `AppEngine` Method |
@@ -217,6 +225,7 @@ flowchart TD
 | `GET /api/files` | `list_files` | `list_files` |
 | `GET /api/files/read?path=...` | `read_file` | `read_file` + `file_symbols` |
 | `POST /api/files/write` | `write_file` | `write_file` |
+| `POST /api/files/delete` | `delete_file` | `delete_file` |
 | `GET /api/files/dirty` | `dirty_changes` | `dirty_changes` |
 | `GET /api/files/diff?path=...` | `dirty_diff` | `dirty_diff` |
 | `POST /api/index/rebuild` | `rebuild_index` | `index_workspace` |
@@ -243,15 +252,22 @@ flowchart TD
 | `POST /api/models/gguf/download` | `gguf_download` | `gguf_download` |
 | `POST /api/models/gguf/delete` | `gguf_delete` | `gguf_delete` |
 | `GET /api/runtime/toolchains` | `toolchains` | `toolchains` |
+| `GET /api/runtime/toolchains/installed` | `toolchains_installed` | `toolchain_installed` |
+| `POST /api/runtime/toolchains/install` | `toolchain_install` | `toolchain_install` |
+| `POST /api/runtime/toolchains/remove` | `toolchain_remove` | `toolchain_remove` |
+| `GET/POST /api/runtime/ssh` | `list_ssh` / `upsert_ssh` | `list_ssh_targets` / `upsert_ssh_target` |
+| `POST /api/runtime/select` | `select_runtime` | `select_execution_target` |
 | `POST /api/agent/prompt` | `run_prompt` | `run_agent_prompt` |
 | `GET /api/agent/history` | `chat_history` | `chat_history` |
+| `GET /api/agent/pending-patches` | `pending_patches` | `pending_patches` |
 | `POST /api/agent/apply-patch` | `apply_patch` | `apply_pending_patch` |
+| `POST /api/agent/reject-patch` | `reject_patch` | `reject_pending_patch` |
 | `POST /api/agent/rollback` | `rollback` | `rollback_snapshot` |
 | `POST /api/agent/policy` | `set_policy` | `set_approval_policy` |
 | `GET /ws/agent` | `ws_agent_events` | `subscribe_events` |
 | `GET /ws/terminal` | `ws_terminal` | `terminal_mgr.spawn_shell` (+ resize JSON control) |
 
-- **`src-tauri/src/lib.rs`:** Registers 41 `#[tauri::command]` handlers backed by `TauriAppState { engine: AppEngine }` (full feature parity with `server.rs` plus `terminal_spawn`, `terminal_send`, `terminal_resize`, `terminal_kill`) and spawns background tasks bridging `agent-event` and `terminal-output` to the WebView.
+- **`src-tauri/src/lib.rs`:** Registers 50 `#[tauri::command]` handlers backed by `TauriAppState { engine: AppEngine }` (full feature parity with `server.rs` plus `terminal_spawn`, `terminal_send`, `terminal_resize`, `terminal_kill`) and spawns background tasks bridging `agent-event` and `terminal-output` to the WebView.
 
 ---
 
@@ -261,7 +277,7 @@ flowchart TD
   - Dual transport layer: detects `isTauriRuntime()` (`"__TAURI_INTERNALS__" in window`) to route calls automatically via `@tauri-apps/api/core` `invoke` & `@tauri-apps/api/event` `listen`, or falls back seamlessly to `fetch("/api/...")` + WebSockets (`/ws/agent`, `/ws/terminal`) when running via `incode-bridge` or Vite dev server.
 - **`ui/src/main.ts` (`IncodeApp`):**
   - **State:** `activeTab` (`agent` | `code` | `files` | `git` | `terminal`), `workspace`, `brains`, `activeBrainId`, `files`, `activeFilePath`, `activeFileDirty`, `currentSymbols`, `editorView` (CodeMirror 6), `terminal` + `fitAddon` (xterm.js), `termConn`, `streamingMsgEl`.
-  - **Theme & Features:** Strict Antigravity-aligned monochrome charcoal palette (`ui/src/styles.css`, CodeMirror 6 `HighlightStyle` via `@lezer/highlight`, monochrome `xterm.js`, and inline `incode` orbit-dot mark), Voice-to-Prompt (`SpeechRecognition`), quick slash chips (`/arch`, `/diff`, `/review`, `/fix`, `/test`), Custom Brain Builder inside Brain Swap modal, GitHub OAuth Device Flow inside Keys modal, Branch/Pull/Commit-Draft controls in Git tab, GGUF Installed/Download/Delete manager inside PRoot & GGUF modal, and live `FitAddon` PTY resize syncing.
+  - **Theme & Features:** Strict Antigravity-aligned monochrome charcoal palette (`ui/src/styles.css`, CodeMirror 6 `HighlightStyle` via `@lezer/highlight`, monochrome `xterm.js`, compact `Incode IDE` topbar branding, and 3-column `@media (min-width: 960px)` split layout on tablets/desktops), Voice-to-Prompt (`SpeechRecognition`), persisted chat & pending diff restoration, Diff Card Apply/Reject buttons, file create/delete controls, Custom Brain Builder, GitHub OAuth Device Flow, Branch/Pull/Commit-Draft controls, Remote SSH + PRoot toolchain controls, GGUF manager, and live `FitAddon` PTY resize syncing.
 
 ---
 

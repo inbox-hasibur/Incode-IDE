@@ -57,4 +57,4 @@ jobs:
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "$GITHUB_ENV"
           cargo install cargo-ndk --locked
       - name: Cross-check core crates for Android ARM64
-        run: cargo ndk -t arm64-v8a check -p incode-core -p incode-index -p incode-providers -p incode-runtime
+        run: cargo ndk -t arm64-v8a check -p incode-core -p incode-index -p incode-git -p incode-providers -p incode-runtime

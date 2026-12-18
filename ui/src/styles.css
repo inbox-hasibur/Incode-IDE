@@ -61,8 +61,8 @@ body,
 }
 
 .brand-mark {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
   display: block;
 }
@@ -413,4 +413,38 @@ button.btn.small {
   background: var(--surface-3);
   border-color: var(--border-strong);
   color: var(--text);
+}
+
+/* Antigravity-style 3-column workspace on tablets & desktops */
+@media (min-width: 960px) {
+  .main-area {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr) 380px;
+    grid-template-rows: 1fr;
+  }
+
+  #pane-files {
+    display: flex !important;
+    grid-column: 1;
+    grid-row: 1;
+    border-right: 1px solid var(--border);
+  }
+
+  #pane-code,
+  #pane-git,
+  #pane-terminal {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .main-area:not(:has(#pane-git.active)):not(:has(#pane-terminal.active)) #pane-code {
+    display: flex;
+  }
+
+  #pane-agent {
+    display: flex !important;
+    grid-column: 3;
+    grid-row: 1;
+    border-left: 1px solid var(--border);
+  }
 }

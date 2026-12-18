@@ -143,6 +143,23 @@ pub struct GgufDeleteReq {
     pub filename: String,
 }
 
+#[derive(Deserialize)]
+pub struct ToolchainInstallReq {
+    pub pack_id: String,
+    pub url: String,
+    pub expected_sha256: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct ToolchainRemoveReq {
+    pub pack_id: String,
+}
+
+#[derive(Deserialize)]
+pub struct SelectRuntimeReq {
+    pub ssh_target_id: Option<String>,
+}
+
 /// Builds the Axum HTTP + WebSocket API router serving optional static UI assets.
 pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
     let api = Router::new()
@@ -154,6 +171,7 @@ pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
         .route("/api/files", get(list_files))
         .route("/api/files/read", get(read_file))
         .route("/api/files/write", post(write_file))
+        .route("/api/files/delete", post(delete_file))
         .route("/api/files/dirty", get(dirty_changes))
         .route("/api/files/diff", get(dirty_diff))
         .route("/api/index/rebuild", post(rebuild_index))
@@ -180,9 +198,16 @@ pub fn build_router(engine: AppEngine, ui_dist: Option<PathBuf>) -> Router {
         .route("/api/models/gguf/download", post(gguf_download))
         .route("/api/models/gguf/delete", post(gguf_delete))
         .route("/api/runtime/toolchains", get(toolchains))
+        .route("/api/runtime/toolchains/installed", get(toolchains_installed))
+        .route("/api/runtime/toolchains/install", post(toolchain_install))
+        .route("/api/runtime/toolchains/remove", post(toolchain_remove))
+        .route("/api/runtime/ssh", get(list_ssh).post(upsert_ssh))
+        .route("/api/runtime/select", post(select_runtime))
         .route("/api/agent/prompt", post(run_prompt))
         .route("/api/agent/history", get(chat_history))
+        .route("/api/agent/pending-patches", get(pending_patches))
         .route("/api/agent/apply-patch", post(apply_patch))
+        .route("/api/agent/reject-patch", post(reject_patch))
         .route("/api/agent/rollback", post(rollback))
         .route("/api/agent/policy", post(set_policy))
         .route("/ws/agent", get(ws_agent_events))
@@ -250,6 +275,14 @@ async fn write_file(
 ) -> ApiResult<serde_json::Value> {
     let symbols = eng.write_file(&req.path, &req.content).await?;
     Ok(Json(json!({ "ok": true, "symbols": symbols })))
+}
+
+async fn delete_file(
+    State(eng): State<AppEngine>,
+    Json(req): Json<PathQuery>,
+) -> ApiResult<serde_json::Value> {
+    eng.delete_file(&req.path).await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 async fn dirty_changes(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
@@ -424,6 +457,52 @@ async fn toolchains(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value
     Ok(Json(json!({ "toolchains": eng.toolchains() })))
 }
 
+async fn toolchains_installed(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let installed = eng.toolchain_installed()?;
+    Ok(Json(json!({ "installed": installed })))
+}
+
+async fn toolchain_install(
+    State(eng): State<AppEngine>,
+    Json(req): Json<ToolchainInstallReq>,
+) -> ApiResult<serde_json::Value> {
+    let installed = eng
+        .toolchain_install(&req.pack_id, &req.url, req.expected_sha256.as_deref())
+        .await?;
+    Ok(Json(json!({ "installed": installed })))
+}
+
+async fn toolchain_remove(
+    State(eng): State<AppEngine>,
+    Json(req): Json<ToolchainRemoveReq>,
+) -> ApiResult<serde_json::Value> {
+    let removed = eng.toolchain_remove(&req.pack_id)?;
+    Ok(Json(json!({ "removed": removed })))
+}
+
+async fn list_ssh(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let (active, targets) = eng.list_ssh_targets();
+    Ok(Json(json!({ "active_ssh_target_id": active, "targets": targets })))
+}
+
+async fn upsert_ssh(
+    State(eng): State<AppEngine>,
+    Json(target): Json<incode_runtime::RemoteSshTarget>,
+) -> ApiResult<serde_json::Value> {
+    eng.upsert_ssh_target(target)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn select_runtime(
+    State(eng): State<AppEngine>,
+    Json(req): Json<SelectRuntimeReq>,
+) -> ApiResult<serde_json::Value> {
+    let active = eng
+        .select_execution_target(req.ssh_target_id.as_deref())
+        .await?;
+    Ok(Json(json!({ "active": active })))
+}
+
 async fn run_prompt(
     State(eng): State<AppEngine>,
     Json(req): Json<PromptReq>,
@@ -439,12 +518,25 @@ async fn chat_history(State(eng): State<AppEngine>) -> ApiResult<serde_json::Val
     Ok(Json(json!({ "history": history })))
 }
 
+async fn pending_patches(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {
+    let patches = eng.pending_patches().await?;
+    Ok(Json(json!({ "patches": patches })))
+}
+
 async fn apply_patch(
     State(eng): State<AppEngine>,
     Json(req): Json<ProposalReq>,
 ) -> ApiResult<serde_json::Value> {
     let report = eng.apply_pending_patch(&req.proposal_id).await?;
     Ok(Json(json!({ "report": report })))
+}
+
+async fn reject_patch(
+    State(eng): State<AppEngine>,
+    Json(req): Json<ProposalReq>,
+) -> ApiResult<serde_json::Value> {
+    let rejected = eng.reject_pending_patch(&req.proposal_id).await?;
+    Ok(Json(json!({ "rejected": rejected })))
 }
 
 async fn rollback(State(eng): State<AppEngine>) -> ApiResult<serde_json::Value> {

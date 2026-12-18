@@ -1,5 +1,10 @@
+use futures::StreamExt;
+use incode_core::{IncodeError, Result};
+use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use tokio::io::AsyncWriteExt;
 
 /// Modular ARM64 Linux toolchain packages downloadable inside Android PRoot mode.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -9,6 +14,15 @@ pub struct ToolchainPack {
     pub binaries: Vec<String>,
     pub approx_size_mb: usize,
     pub arch: String,
+}
+
+/// Persisted metadata for an installed PRoot toolchain bundle.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstalledToolchain {
+    pub id: String,
+    pub archive_path: String,
+    pub sha256: String,
+    pub size_bytes: u64,
 }
 
 /// Returns supported downloadable ARM64 Linux toolchain packs for Android PRoot.
@@ -43,6 +57,141 @@ pub fn available_toolchains() -> Vec<ToolchainPack> {
             arch: "aarch64".into(),
         },
     ]
+}
+
+/// Manages Android PRoot rootfs packs (download, SHA-256 verification, install registry, removal).
+#[derive(Clone)]
+pub struct PRootBootstrapManager {
+    base_dir: PathBuf,
+    http: Client,
+}
+
+impl PRootBootstrapManager {
+    pub fn new(base_dir: impl AsRef<Path>) -> Result<Self> {
+        let dir = base_dir.as_ref().to_path_buf();
+        std::fs::create_dir_all(dir.join("packs"))?;
+        std::fs::create_dir_all(dir.join("rootfs"))?;
+        let http = Client::builder()
+            .build()
+            .map_err(|e| IncodeError::Runtime(e.to_string()))?;
+        Ok(Self {
+            base_dir: dir,
+            http,
+        })
+    }
+
+    pub fn list_installed(&self) -> Result<Vec<InstalledToolchain>> {
+        let manifest = self.base_dir.join("toolchains.json");
+        if !manifest.exists() {
+            return Ok(Vec::new());
+        }
+        let raw = std::fs::read_to_string(manifest)?;
+        Ok(serde_json::from_str(&raw).unwrap_or_default())
+    }
+
+    /// Downloads a toolchain pack archive, verifies optional SHA-256, and registers it locally.
+    pub async fn install_pack(
+        &self,
+        pack_id: &str,
+        download_url: &str,
+        expected_sha256: Option<&str>,
+    ) -> Result<InstalledToolchain> {
+        let safe_id = sanitize_pack_id(pack_id)?;
+        let archive_path = self.base_dir.join("packs").join(format!("{safe_id}.tar.gz"));
+        let part_path = self
+            .base_dir
+            .join("packs")
+            .join(format!("{safe_id}.tar.gz.part"));
+
+        let resp = self
+            .http
+            .get(download_url)
+            .send()
+            .await
+            .map_err(|e| IncodeError::Runtime(format!("toolchain download failed: {e}")))?;
+        if !resp.status().is_success() {
+            return Err(IncodeError::Runtime(format!(
+                "toolchain download HTTP {}",
+                resp.status()
+            )));
+        }
+
+        let mut file = tokio::fs::File::create(&part_path).await?;
+        let mut hasher = Sha256::new();
+        let mut stream = resp.bytes_stream();
+        let mut total = 0_u64;
+
+        while let Some(chunk_res) = stream.next().await {
+            let chunk = chunk_res.map_err(|e| IncodeError::Runtime(e.to_string()))?;
+            hasher.update(&chunk);
+            file.write_all(&chunk).await?;
+            total += chunk.len() as u64;
+        }
+        file.flush().await?;
+        drop(file);
+
+        let actual_sha = hex::encode(hasher.finalize());
+        if let Some(expected) = expected_sha256
+            && !expected.eq_ignore_ascii_case(&actual_sha)
+        {
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err(IncodeError::Runtime(format!(
+                "toolchain SHA-256 mismatch for {safe_id}: expected {expected}, got {actual_sha}"
+            )));
+        }
+
+        if archive_path.exists() {
+            tokio::fs::remove_file(&archive_path).await?;
+        }
+        tokio::fs::rename(&part_path, &archive_path).await?;
+
+        let record = InstalledToolchain {
+            id: safe_id.clone(),
+            archive_path: archive_path.display().to_string(),
+            sha256: actual_sha,
+            size_bytes: total,
+        };
+
+        let mut all = self.list_installed()?;
+        all.retain(|p| p.id != safe_id);
+        all.push(record.clone());
+        all.sort_by(|a, b| a.id.cmp(&b.id));
+        std::fs::write(
+            self.base_dir.join("toolchains.json"),
+            serde_json::to_string_pretty(&all)?,
+        )?;
+        Ok(record)
+    }
+
+    pub fn remove_pack(&self, pack_id: &str) -> Result<bool> {
+        let safe_id = sanitize_pack_id(pack_id)?;
+        let archive = self.base_dir.join("packs").join(format!("{safe_id}.tar.gz"));
+        if archive.exists() {
+            std::fs::remove_file(archive)?;
+        }
+        let mut all = self.list_installed()?;
+        let before = all.len();
+        all.retain(|p| p.id != safe_id);
+        std::fs::write(
+            self.base_dir.join("toolchains.json"),
+            serde_json::to_string_pretty(&all)?,
+        )?;
+        Ok(all.len() < before)
+    }
+}
+
+fn sanitize_pack_id(id: &str) -> Result<String> {
+    let trimmed = id.trim();
+    if trimmed.is_empty()
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(IncodeError::InvalidPath(format!(
+            "invalid toolchain pack id `{id}`"
+        )));
+    }
+    Ok(trimmed.to_string())
 }
 
 /// Builds a sandboxed `proot` invocation for Android local Linux compilation.

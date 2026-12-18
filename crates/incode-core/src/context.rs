@@ -151,6 +151,22 @@ impl AgentContextStore {
         }
         Ok(())
     }
+
+    /// Persists redacted conversation history JSON inside `.agent-context/chat_history.json`.
+    pub fn save_chat_history_json(&self, raw_json: &str) -> Result<()> {
+        if let Some(dir) = &self.context_dir {
+            let clean = SecretRedactor::scrub(raw_json);
+            std::fs::write(dir.join("chat_history.json"), clean)?;
+        }
+        Ok(())
+    }
+
+    /// Loads persisted conversation history JSON from `.agent-context/chat_history.json` if present.
+    pub fn load_chat_history_json(&self) -> Option<String> {
+        self.context_dir
+            .as_ref()
+            .and_then(|dir| std::fs::read_to_string(dir.join("chat_history.json")).ok())
+    }
 }
 
 /// Estimates token usage conservatively (~4 chars/token) for context budget packing.

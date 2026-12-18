@@ -48,7 +48,7 @@ impl LocalShellExecutor {
 #[async_trait]
 impl TerminalRunner for LocalShellExecutor {
     async fn run_command(&self, command: &str, timeout_secs: u64) -> Result<(i32, String)> {
-        let mut cmd = match &self.backend {
+        let cmd = match &self.backend {
             ExecutionBackend::NativeHostShell => build_host_shell_cmd(command, &self.working_dir),
             ExecutionBackend::AndroidPRoot(cfg) => {
                 let (bin, args, envs) = cfg.build_command_args(command);
@@ -61,61 +61,63 @@ impl TerminalRunner for LocalShellExecutor {
             }
         };
 
-        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| IncodeError::Runtime(format!("failed to spawn shell command: {e}")))?;
-
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
-
-        let run_fut = async move {
-            let mut out_buf = Vec::new();
-            let mut err_buf = Vec::new();
-            if let Some(mut s) = stdout {
-                let _ = s.read_to_end(&mut out_buf).await;
-            }
-            if let Some(mut e) = stderr {
-                let _ = e.read_to_end(&mut err_buf).await;
-            }
-            let status = child.wait().await?;
-            Ok::<_, std::io::Error>((status.code().unwrap_or(-1), out_buf, err_buf))
-        };
-
-        let (code, out_bytes, err_bytes) =
-            tokio::time::timeout(std::time::Duration::from_secs(timeout_secs.max(1)), run_fut)
-                .await
-                .map_err(|_| {
-                    IncodeError::Runtime(format!("command timed out after {timeout_secs}s"))
-                })?
-                .map_err(IncodeError::Io)?;
-
-        let mut combined = String::from_utf8_lossy(&out_bytes).into_owned();
-        let err_str = String::from_utf8_lossy(&err_bytes);
-        if !err_str.trim().is_empty() {
-            if !combined.is_empty() && !combined.ends_with('\n') {
-                combined.push('\n');
-            }
-            combined.push_str(&err_str);
-        }
-
-        // Bound output so compiler dumps do not overflow mobile context budgets.
-        const MAX_OUTPUT_CHARS: usize = 12_000;
-        if combined.chars().count() > MAX_OUTPUT_CHARS {
-            let tail: String = combined
-                .chars()
-                .rev()
-                .take(MAX_OUTPUT_CHARS)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
-            combined = format!("...[truncated earlier output]\n{tail}");
-        }
-
-        Ok((code, combined))
+        run_captured_command(cmd, timeout_secs).await
     }
+}
+
+/// Executes a pre-configured Tokio command with timeout and bounded output capture.
+pub async fn run_captured_command(mut cmd: Command, timeout_secs: u64) -> Result<(i32, String)> {
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| IncodeError::Runtime(format!("failed to spawn shell command: {e}")))?;
+
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+
+    let run_fut = async move {
+        let mut out_buf = Vec::new();
+        let mut err_buf = Vec::new();
+        if let Some(mut s) = stdout {
+            let _ = s.read_to_end(&mut out_buf).await;
+        }
+        if let Some(mut e) = stderr {
+            let _ = e.read_to_end(&mut err_buf).await;
+        }
+        let status = child.wait().await?;
+        Ok::<_, std::io::Error>((status.code().unwrap_or(-1), out_buf, err_buf))
+    };
+
+    let (code, out_bytes, err_bytes) =
+        tokio::time::timeout(std::time::Duration::from_secs(timeout_secs.max(1)), run_fut)
+            .await
+            .map_err(|_| IncodeError::Runtime(format!("command timed out after {timeout_secs}s")))?
+            .map_err(IncodeError::Io)?;
+
+    let mut combined = String::from_utf8_lossy(&out_bytes).into_owned();
+    let err_str = String::from_utf8_lossy(&err_bytes);
+    if !err_str.trim().is_empty() {
+        if !combined.is_empty() && !combined.ends_with('\n') {
+            combined.push('\n');
+        }
+        combined.push_str(&err_str);
+    }
+
+    const MAX_OUTPUT_CHARS: usize = 12_000;
+    if combined.chars().count() > MAX_OUTPUT_CHARS {
+        let tail: String = combined
+            .chars()
+            .rev()
+            .take(MAX_OUTPUT_CHARS)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        combined = format!("...[truncated earlier output]\n{tail}");
+    }
+
+    Ok((code, combined))
 }
 
 /// Interactive streaming PTY session handle connected to `xterm.js`.

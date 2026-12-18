@@ -81,7 +81,7 @@ class IncodeApp {
               <circle cx="64" cy="64" r="35" stroke="#FFFFFF" stroke-width="16" mask="url(#top-mark-cut)"/>
               <circle cx="39.25" cy="39.25" r="7.2" fill="#FFFFFF"/>
             </svg>
-            <span id="ws-title">incode</span>
+            <span id="ws-title">Incode IDE</span>
           </div>
           <div class="pill-row">
             <button id="mode-pill" class="pill">No Repo</button>
@@ -152,8 +152,9 @@ class IncodeApp {
           <section id="pane-files" class="tab-pane">
             <div class="col" style="padding: 10px 12px; border-bottom: 1px solid var(--border); background: var(--surface);">
               <div class="row">
-                <input id="file-filter" placeholder="Filter files or hybrid AST + semantic symbol search..." />
-                <button id="reindex-btn" class="btn small">Re-Index</button>
+                <input id="file-filter" placeholder="Filter files or hybrid AST search..." />
+                <button id="new-file-btn" class="btn small primary" title="New File">+</button>
+                <button id="reindex-btn" class="btn small">Index</button>
               </div>
             </div>
             <div id="files-list" class="scroll-col"></div>
@@ -309,6 +310,17 @@ class IncodeApp {
       });
 
     document.getElementById("file-filter")!.oninput = () => this.renderFilesOrSymbols();
+    document.getElementById("new-file-btn")!.onclick = async () => {
+      const path = prompt("New file relative path (e.g. src/helper.rs):");
+      if (!path?.trim()) return;
+      try {
+        await api.writeFile(path.trim(), "");
+        await this.refreshFiles();
+        await this.openFile(path.trim());
+      } catch (err) {
+        alert((err as Error).message);
+      }
+    };
     document.getElementById("reindex-btn")!.onclick = async () => {
       await api.rebuildIndex();
       await this.renderFilesOrSymbols();
@@ -511,8 +523,31 @@ class IncodeApp {
     this.activeBrainId = brainsResp.active_brain_id;
     this.updateHeaderPills();
     if (workspace) {
-      await this.refreshFiles();
-      await this.refreshGit();
+      await Promise.all([this.refreshFiles(), this.refreshGit(), this.restoreHistory()]);
+    }
+  }
+
+  private async restoreHistory() {
+    try {
+      const [{ history }, { patches }] = await Promise.all([
+        api.chatHistory(),
+        api.pendingPatches(),
+      ]);
+      const feed = document.getElementById("chat-feed")!;
+      if (history.length > 0 || patches.length > 0) {
+        feed.innerHTML = "";
+        for (const msg of history) {
+          if (msg.role === "user") this.appendChat("user", msg.content);
+          else if (msg.role === "assistant" && msg.content.trim()) {
+            this.appendChat("assistant", msg.content);
+          }
+        }
+        for (const p of patches) {
+          this.appendDiffCard(p.id, p.report, false);
+        }
+      }
+    } catch {
+      // ignore when workspace has no persisted history yet
     }
   }
 
@@ -586,10 +621,24 @@ class IncodeApp {
       const item = document.createElement("div");
       item.className = "list-item";
       item.innerHTML = `
-        <span style="overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(file.path)}</span>
-        <span class="badge ${file.dirty ? "dirty" : ""}">${file.dirty ? "dirty" : file.loaded ? "cached" : "lazy"}</span>
+        <span class="file-name" style="overflow:hidden;text-overflow:ellipsis;flex:1;">${this.escapeHtml(file.path)}</span>
+        <div class="row" style="gap:4px;">
+          <span class="badge ${file.dirty ? "dirty" : ""}">${file.dirty ? "dirty" : file.loaded ? "cached" : "lazy"}</span>
+          <button class="btn small del-file-btn" title="Delete file" style="padding:2px 6px;">x</button>
+        </div>
       `;
-      item.onclick = () => this.openFile(file.path);
+      item.querySelector<HTMLElement>(".file-name")!.onclick = () => this.openFile(file.path);
+      item.querySelector<HTMLButtonElement>(".del-file-btn")!.onclick = async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Delete ${file.path}?`)) return;
+        await api.deleteFile(file.path);
+        if (this.activeFilePath === file.path) {
+          this.activeFilePath = null;
+          this.initEditor("");
+          this.updateEditorLabel();
+        }
+        await this.refreshFiles();
+      };
       list.appendChild(item);
     }
   }
@@ -796,18 +845,36 @@ class IncodeApp {
       </div>
       <pre class="diff-box" style="max-height:160px;"></pre>
       <div class="row" style="margin-top:8px;">
-        ${applied ? "" : `<button class="btn small primary apply-btn">Apply</button>`}
+        ${applied ? "" : `<button class="btn small primary apply-btn">Apply</button><button class="btn small reject-btn">Reject</button>`}
         <button class="btn small inspect-btn">Open File</button>
       </div>
     `;
     card.querySelector("pre")!.textContent = report.unified_diff;
     card.querySelector<HTMLButtonElement>(".inspect-btn")!.onclick = () => this.openFile(report.path);
     const applyBtn = card.querySelector<HTMLButtonElement>(".apply-btn");
+    const rejectBtn = card.querySelector<HTMLButtonElement>(".reject-btn");
+    const statusBadge = card.querySelector<HTMLElement>(".badge");
     if (applyBtn) {
       applyBtn.onclick = async () => {
         await api.applyPatch(proposalId);
         applyBtn.remove();
+        rejectBtn?.remove();
+        if (statusBadge) {
+          statusBadge.className = "badge";
+          statusBadge.textContent = "Applied";
+        }
         await this.refreshFiles();
+      };
+    }
+    if (rejectBtn) {
+      rejectBtn.onclick = async () => {
+        await api.rejectPatch(proposalId);
+        applyBtn?.remove();
+        rejectBtn.remove();
+        if (statusBadge) {
+          statusBadge.className = "badge";
+          statusBadge.textContent = "Rejected";
+        }
       };
     }
     feed.appendChild(card);
@@ -942,17 +1009,65 @@ class IncodeApp {
   }
 
   private async openRuntimeInfoModal() {
-    const body = this.openModal("Android PRoot Toolchains & Offline GGUF");
-    const [tc, gguf, inst] = await Promise.all([
+    const body = this.openModal("Runtime, Remote SSH & Offline Models");
+    const [tc, tcInst, gguf, inst, ssh] = await Promise.all([
       api.toolchains(),
+      api.toolchainInstalled(),
       api.ggufCatalog(),
       api.ggufInstalled(),
+      api.listSshTargets(),
     ]);
+    const instIds = new Set(tcInst.installed.map((i) => i.id));
+
     body.innerHTML = `
       <div class="card">
-        <h3>Android PRoot Packs (ARM64)</h3>
-        ${tc.toolchains.map((t) => `<div class="list-item"><span>${this.escapeHtml(t.display_name)}</span><span class="badge">${t.approx_size_mb} MB</span></div>`).join("")}
+        <h3>Execution Backend (Local Shell / Remote SSH)</h3>
+        <div class="col">
+          <div class="list-item runtime-opt" data-ssh="">
+            <span>Local Workspace Shell / Android PRoot</span>
+            <span class="badge">${ssh.active_ssh_target_id ? "Standby" : "Active"}</span>
+          </div>
+          ${ssh.targets
+            .map(
+              (t) =>
+                `<div class="list-item runtime-opt" data-ssh="${this.escapeHtml(t.id)}">
+                  <span>${this.escapeHtml(t.label)} (${this.escapeHtml(t.user)}@${this.escapeHtml(t.host)})</span>
+                  <span class="badge">${ssh.active_ssh_target_id === t.id ? "Active" : "SSH"}</span>
+                </div>`
+            )
+            .join("")}
+          <div class="row">
+            <input id="ssh-label" placeholder="Label (e.g. Home PC)" />
+            <input id="ssh-host" placeholder="Host / IP" />
+          </div>
+          <div class="row">
+            <input id="ssh-user" placeholder="SSH User" />
+            <input id="ssh-ws" placeholder="Remote Path (e.g. /home/dev/repo)" />
+          </div>
+          <button id="ssh-add-btn" class="btn small">Add & Activate SSH Target</button>
+        </div>
       </div>
+
+      <div class="card">
+        <h3>Android PRoot Toolchains (ARM64)</h3>
+        ${tc.toolchains
+          .map(
+            (t) =>
+              `<div class="list-item">
+                <span>${this.escapeHtml(t.display_name)}</span>
+                <div class="row" style="gap:6px;">
+                  <span class="badge">${t.approx_size_mb} MB</span>
+                  ${
+                    instIds.has(t.id)
+                      ? `<button class="btn small rm-pack" data-id="${this.escapeHtml(t.id)}">Remove</button>`
+                      : ""
+                  }
+                </div>
+              </div>`
+          )
+          .join("")}
+      </div>
+
       <div class="card">
         <h3>Installed Local GGUF Models</h3>
         <div id="gguf-installed-list" class="col">
@@ -978,6 +1093,31 @@ class IncodeApp {
           .join("")}
       </div>
     `;
+
+    body.querySelectorAll<HTMLElement>(".runtime-opt").forEach((el) => {
+      el.onclick = async () => {
+        const sshId = el.dataset.ssh || null;
+        await api.selectRuntime(sshId);
+        await this.openRuntimeInfoModal();
+      };
+    });
+    document.getElementById("ssh-add-btn")!.onclick = async () => {
+      const label = (document.getElementById("ssh-label") as HTMLInputElement).value.trim();
+      const host = (document.getElementById("ssh-host") as HTMLInputElement).value.trim();
+      const user = (document.getElementById("ssh-user") as HTMLInputElement).value.trim();
+      const remote_workspace = (document.getElementById("ssh-ws") as HTMLInputElement).value.trim() || ".";
+      if (!host || !user) return alert("Enter SSH host and user.");
+      const id = `ssh-${Date.now()}`;
+      await api.upsertSshTarget({ id, label: label || host, host, port: 22, user, remote_workspace });
+      await api.selectRuntime(id);
+      await this.openRuntimeInfoModal();
+    };
+    body.querySelectorAll<HTMLButtonElement>(".rm-pack").forEach((btn) => {
+      btn.onclick = async () => {
+        await api.toolchainRemove(btn.dataset.id!);
+        await this.openRuntimeInfoModal();
+      };
+    });
 
     body.querySelectorAll<HTMLButtonElement>(".del-gguf").forEach((btn) => {
       btn.onclick = async () => {

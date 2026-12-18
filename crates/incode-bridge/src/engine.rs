@@ -1,8 +1,9 @@
 use crate::vault::ConfigVault;
 use incode_core::{
     AgentContextSnapshot, AgentContextStore, AgentEvent, AgentSession, ApprovalPolicy,
-    ChatMessage, DiffReport, DirtyChange, FileEntry, IncodeError, LocalVfs, RamVfs, Result,
-    VfsProvider, compute_diff,
+    ChatMessage, CompletionRequest, DiffReport, DirtyChange, FileEntry, IncodeError, LocalVfs,
+    ModelStreamEvent, PendingPatch, RamVfs, Result, SecretRedactor, TerminalRunner, VfsProvider,
+    compute_diff,
 };
 use incode_git::{
     DeviceFlowStart, DirectGitHubClient, GitBranchInfo, GitCommitSummary, GitHubDeviceFlowClient,
@@ -14,7 +15,8 @@ use incode_providers::{
     BrainProfile, GgufModelManager, GgufModelSpec, InstalledGgufModel, ProviderRegistry,
 };
 use incode_runtime::{
-    LocalShellExecutor, PRootConfig, ToolchainPack, TerminalSessionManager, available_toolchains,
+    InstalledToolchain, LocalShellExecutor, PRootBootstrapManager, PRootConfig, RemoteSshExecutor,
+    RemoteSshTarget, ToolchainPack, TerminalSessionManager, available_toolchains,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -377,6 +379,11 @@ impl AppEngine {
         vfs.write_file(path, content).await?;
         let _ = index.index_file(path, content);
         index.symbols_for_file(path)
+    }
+
+    pub async fn delete_file(&self, path: &str) -> Result<()> {
+        let vfs = self.current_vfs().await?;
+        vfs.delete_file(path).await
     }
 
     pub async fn dirty_changes(&self) -> Result<Vec<DirtyChange>> {
@@ -746,12 +753,49 @@ impl AppEngine {
             .rsplit('/')
             .next()
             .unwrap_or(&status[0].path);
-        let summary = if status.len() == 1 {
+        let fallback = if status.len() == 1 {
             format!("Update {first_file}")
         } else {
             format!("Update {first_file} and {} files", status.len() - 1)
         };
-        Ok(summary)
+
+        let model = match self.providers.read().await.build_active_model() {
+            Ok(m) => m,
+            Err(_) => return Ok(fallback),
+        };
+        let diff_text = self.git_diff_text().await.unwrap_or_default();
+        if diff_text.trim().is_empty() {
+            return Ok(fallback);
+        }
+
+        let bounded_diff: String = SecretRedactor::scrub(&diff_text).chars().take(3000).collect();
+        let req = CompletionRequest {
+            system_prompt: "Output ONLY a natural 2 to 5 word commit title describing the diff. No prefixes like feat: or fix:, no colons, no quotes, and no trailing punctuation.".into(),
+            messages: vec![ChatMessage::user(format!("Diff:\n{bounded_diff}"))],
+            tools: Vec::new(),
+            max_tokens: Some(32),
+            temperature: Some(0.1),
+        };
+        let (tx, mut rx) = mpsc::channel(32);
+        let mut raw = String::new();
+        let collect = async {
+            while let Some(ev) = rx.recv().await {
+                if let ModelStreamEvent::TextDelta { text } = ev {
+                    raw.push_str(&text);
+                }
+            }
+        };
+        let (res, _) = tokio::join!(model.stream_completion(req, tx), collect);
+        if res.is_err() {
+            return Ok(fallback);
+        }
+
+        let cleaned = sanitize_commit_title(&raw);
+        if cleaned.is_empty() {
+            Ok(fallback)
+        } else {
+            Ok(cleaned)
+        }
     }
 
     pub async fn oauth_device_start(&self, client_id: &str) -> Result<DeviceFlowStart> {
@@ -848,6 +892,22 @@ impl AppEngine {
         ws.session.apply_pending_patch(proposal_id).await
     }
 
+    pub async fn reject_pending_patch(&self, proposal_id: &str) -> Result<bool> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        ws.session.reject_pending_patch(proposal_id).await
+    }
+
+    pub async fn pending_patches(&self) -> Result<Vec<PendingPatch>> {
+        let guard = self.workspace.read().await;
+        let ws = guard
+            .as_ref()
+            .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+        Ok(ws.session.list_pending_patches().await)
+    }
+
     pub async fn rollback_snapshot(&self) -> Result<Option<String>> {
         let guard = self.workspace.read().await;
         let ws = guard
@@ -873,6 +933,74 @@ impl AppEngine {
         available_toolchains()
     }
 
+    pub fn toolchain_installed(&self) -> Result<Vec<InstalledToolchain>> {
+        PRootBootstrapManager::new(self.data_dir.join("android"))?.list_installed()
+    }
+
+    pub async fn toolchain_install(
+        &self,
+        pack_id: &str,
+        download_url: &str,
+        expected_sha256: Option<&str>,
+    ) -> Result<InstalledToolchain> {
+        PRootBootstrapManager::new(self.data_dir.join("android"))?
+            .install_pack(pack_id, download_url, expected_sha256)
+            .await
+    }
+
+    pub fn toolchain_remove(&self, pack_id: &str) -> Result<bool> {
+        PRootBootstrapManager::new(self.data_dir.join("android"))?.remove_pack(pack_id)
+    }
+
+    pub fn list_ssh_targets(&self) -> (Option<String>, Vec<RemoteSshTarget>) {
+        let cfg = self.vault.load_config();
+        (cfg.active_ssh_target_id, cfg.ssh_targets)
+    }
+
+    pub fn upsert_ssh_target(&self, target: RemoteSshTarget) -> Result<()> {
+        // Validate host/user/port before persisting
+        let _ = RemoteSshExecutor::new(target.clone(), None)?;
+        let mut cfg = self.vault.load_config();
+        cfg.ssh_targets.retain(|t| t.id != target.id);
+        cfg.ssh_targets.push(target);
+        self.vault.save_config(&cfg);
+        Ok(())
+    }
+
+    pub async fn select_execution_target(&self, ssh_target_id: Option<&str>) -> Result<String> {
+        let mut cfg = self.vault.load_config();
+        let new_runner: Option<Arc<dyn TerminalRunner>> = match ssh_target_id {
+            Some(id) if !id.trim().is_empty() => {
+                let target = cfg
+                    .ssh_targets
+                    .iter()
+                    .find(|t| t.id == id)
+                    .cloned()
+                    .ok_or_else(|| IncodeError::NotFound(format!("SSH target `{id}`")))?;
+                cfg.active_ssh_target_id = Some(id.to_string());
+                self.vault.save_config(&cfg);
+                Some(Arc::new(RemoteSshExecutor::new(target, None)?))
+            }
+            _ => {
+                cfg.active_ssh_target_id = None;
+                self.vault.save_config(&cfg);
+                let guard = self.workspace.read().await;
+                guard
+                    .as_ref()
+                    .and_then(|w| w.local_path.as_ref())
+                    .map(|p| Arc::new(LocalShellExecutor::native(p)) as Arc<dyn TerminalRunner>)
+            }
+        };
+
+        if let Some(ws) = self.workspace.read().await.as_ref() {
+            ws.session.set_terminal_runner(new_runner).await;
+        }
+        Ok(ssh_target_id
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("local")
+            .to_string())
+    }
+
     pub fn sample_proot_spec(&self, workspace_path: &str) -> PRootConfig {
         PRootConfig {
             proot_bin: self.data_dir.join("android/bin/proot"),
@@ -889,4 +1017,19 @@ impl AppEngine {
             .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
         Ok(ws.vfs.clone())
     }
+}
+
+fn sanitize_commit_title(raw: &str) -> String {
+    let first_line = raw.lines().next().unwrap_or("").trim();
+    let stripped = first_line
+        .trim_matches(|c: char| c == '"' || c == '\'' || c == '`' || c == '.')
+        .split(':')
+        .next_back()
+        .unwrap_or("")
+        .trim();
+    stripped
+        .split_whitespace()
+        .take(5)
+        .collect::<Vec<_>>()
+        .join(" ")
 }

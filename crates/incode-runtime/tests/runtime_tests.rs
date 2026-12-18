@@ -1,6 +1,12 @@
+use axum::{Router, body::Body, routing::get};
 use incode_core::TerminalRunner;
-use incode_runtime::{LocalShellExecutor, PRootConfig, TerminalSessionManager, available_toolchains};
+use incode_runtime::{
+    LocalShellExecutor, PRootBootstrapManager, PRootConfig, RemoteSshExecutor, RemoteSshTarget,
+    TerminalSessionManager, available_toolchains,
+};
+use sha2::{Digest, Sha256};
 use std::path::PathBuf;
+use tokio::net::TcpListener;
 
 #[tokio::test]
 async fn shell_executor_runs_command_and_captures_output() {
@@ -63,4 +69,55 @@ async fn interactive_pty_spawns_resizes_and_echoes() {
     }
     mgr.kill(&sid).await.unwrap();
     assert!(collected.contains("pty-ready"), "PTY output was: {collected:?}");
+}
+
+#[test]
+fn ssh_executor_formats_safe_escaped_arguments() {
+    let target = RemoteSshTarget {
+        id: "devbox".into(),
+        label: "Linux Dev Box".into(),
+        host: "192.168.1.50".into(),
+        port: 2222,
+        user: "hasibur".into(),
+        remote_workspace: "/home/hasibur/My 'Repo'".into(),
+    };
+    let exec = RemoteSshExecutor::new(target, Some("/id_ed25519".into())).unwrap();
+    let args = exec.build_ssh_args("cargo test");
+    assert!(args.contains(&"2222".to_string()));
+    assert!(args.contains(&"hasibur@192.168.1.50".to_string()));
+    let cmd_arg = args.last().unwrap();
+    assert!(cmd_arg.contains("'\\''Repo'\\''"));
+    assert!(cmd_arg.contains("'cargo test'"));
+
+    let bad = RemoteSshTarget {
+        id: "bad".into(),
+        label: "Bad".into(),
+        host: "-oProxyCommand=evil".into(),
+        port: 22,
+        user: "u".into(),
+        remote_workspace: "/tmp".into(),
+    };
+    assert!(RemoteSshExecutor::new(bad, None).is_err());
+}
+
+#[tokio::test]
+async fn proot_bootstrap_manager_installs_verifies_and_removes() {
+    let payload: &'static [u8] = b"FAKE_ARM64_TARBALL_BYTES";
+    let sha = hex::encode(Sha256::digest(payload));
+    let app = Router::new().route("/pack.tar.gz", get(move || async move { Body::from(payload) }));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let mgr = PRootBootstrapManager::new(dir.path()).unwrap();
+    let url = format!("http://{addr}/pack.tar.gz");
+    assert!(mgr.install_pack("python-arm64", &url, Some("badsha")).await.is_err());
+    let installed = mgr.install_pack("python-arm64", &url, Some(&sha)).await.unwrap();
+    assert_eq!(installed.size_bytes, payload.len() as u64);
+    assert_eq!(mgr.list_installed().unwrap().len(), 1);
+    assert!(mgr.remove_pack("python-arm64").unwrap());
+    assert!(mgr.list_installed().unwrap().is_empty());
 }

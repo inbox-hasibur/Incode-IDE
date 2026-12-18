@@ -1,13 +1,14 @@
 use incode_bridge::{AppEngine, WorkspaceInfo};
 use incode_core::{
     AgentContextSnapshot, ApprovalPolicy, ChatMessage, DiffReport, DirtyChange, FileEntry,
+    PendingPatch,
 };
 use incode_git::{
     DeviceFlowStart, GitBranchInfo, GitCommitSummary, GitStatusEntry, OAuthPollResult,
 };
 use incode_index::{AstSymbol, IndexStats, IndexedSymbol};
 use incode_providers::{BrainProfile, GgufModelSpec, InstalledGgufModel};
-use incode_runtime::ToolchainPack;
+use incode_runtime::{InstalledToolchain, RemoteSshTarget, ToolchainPack};
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -109,6 +110,15 @@ async fn write_file(
     state
         .engine
         .write_file(&path, &content)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn delete_file(state: State<'_, TauriAppState>, path: String) -> Result<(), String> {
+    state
+        .engine
+        .delete_file(&path)
         .await
         .map_err(|e| e.to_string())
 }
@@ -385,6 +395,89 @@ async fn toolchains(state: State<'_, TauriAppState>) -> Result<Vec<ToolchainPack
 }
 
 #[tauri::command]
+async fn toolchain_installed(
+    state: State<'_, TauriAppState>,
+) -> Result<Vec<InstalledToolchain>, String> {
+    state.engine.toolchain_installed().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn toolchain_install(
+    state: State<'_, TauriAppState>,
+    pack_id: String,
+    url: String,
+    expected_sha256: Option<String>,
+) -> Result<InstalledToolchain, String> {
+    state
+        .engine
+        .toolchain_install(&pack_id, &url, expected_sha256.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn toolchain_remove(
+    state: State<'_, TauriAppState>,
+    pack_id: String,
+) -> Result<bool, String> {
+    state
+        .engine
+        .toolchain_remove(&pack_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn list_ssh_targets(
+    state: State<'_, TauriAppState>,
+) -> Result<(Option<String>, Vec<RemoteSshTarget>), String> {
+    Ok(state.engine.list_ssh_targets())
+}
+
+#[tauri::command]
+async fn upsert_ssh_target(
+    state: State<'_, TauriAppState>,
+    target: RemoteSshTarget,
+) -> Result<(), String> {
+    state
+        .engine
+        .upsert_ssh_target(target)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn select_execution_target(
+    state: State<'_, TauriAppState>,
+    ssh_target_id: Option<String>,
+) -> Result<String, String> {
+    state
+        .engine
+        .select_execution_target(ssh_target_id.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn pending_patches(state: State<'_, TauriAppState>) -> Result<Vec<PendingPatch>, String> {
+    state
+        .engine
+        .pending_patches()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn reject_pending_patch(
+    state: State<'_, TauriAppState>,
+    proposal_id: String,
+) -> Result<bool, String> {
+    state
+        .engine
+        .reject_pending_patch(&proposal_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn terminal_spawn(
     app: AppHandle,
     state: State<'_, TauriAppState>,
@@ -492,6 +585,7 @@ pub fn run() {
             read_file,
             file_symbols,
             write_file,
+            delete_file,
             dirty_changes,
             dirty_diff,
             index_workspace,
@@ -513,7 +607,9 @@ pub fn run() {
             set_secret,
             run_agent_prompt,
             chat_history,
+            pending_patches,
             apply_pending_patch,
+            reject_pending_patch,
             rollback_snapshot,
             set_approval_policy,
             gguf_catalog,
@@ -521,6 +617,12 @@ pub fn run() {
             gguf_download,
             gguf_delete,
             toolchains,
+            toolchain_installed,
+            toolchain_install,
+            toolchain_remove,
+            list_ssh_targets,
+            upsert_ssh_target,
+            select_execution_target,
             terminal_spawn,
             terminal_send,
             terminal_resize,

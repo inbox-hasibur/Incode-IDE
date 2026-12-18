@@ -6,10 +6,25 @@ license.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+futures.workspace = true
+hex.workspace = true
 incode-core = { path = "../incode-core" }
+reqwest.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["default-tls"] }
+
+[target.'cfg(not(windows))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 portable-pty.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tempfile = "3"

@@ -337,7 +337,7 @@ pub struct AgentSession {
     pub pending_patches: Arc<RwLock<HashMap<String, PendingPatch>>>,
     pub snapshots: Arc<RwLock<Vec<FileSnapshot>>>,
     pub symbol_lookup: Option<Arc<dyn SymbolLookup>>,
-    pub terminal_runner: Option<Arc<dyn TerminalRunner>>,
+    pub terminal_runner: Arc<RwLock<Option<Arc<dyn TerminalRunner>>>>,
     pub approval_policy: Arc<RwLock<ApprovalPolicy>>,
     pub active_provider_label: Arc<RwLock<String>>,
 }
@@ -348,15 +348,20 @@ impl AgentSession {
         vfs: Arc<dyn VfsProvider>,
         context_store: AgentContextStore,
     ) -> Self {
+        let initial_history: Vec<ChatMessage> = context_store
+            .load_chat_history_json()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+
         Self {
             workspace_name: workspace_name.into(),
             vfs,
             context_store: Arc::new(RwLock::new(context_store)),
-            history: Arc::new(RwLock::new(Vec::new())),
+            history: Arc::new(RwLock::new(initial_history)),
             pending_patches: Arc::new(RwLock::new(HashMap::new())),
             snapshots: Arc::new(RwLock::new(Vec::new())),
             symbol_lookup: None,
-            terminal_runner: None,
+            terminal_runner: Arc::new(RwLock::new(None)),
             approval_policy: Arc::new(RwLock::new(ApprovalPolicy::AutoApplyEdits)),
             active_provider_label: Arc::new(RwLock::new("unselected".into())),
         }
@@ -368,8 +373,12 @@ impl AgentSession {
     }
 
     pub fn with_terminal_runner(mut self, runner: Arc<dyn TerminalRunner>) -> Self {
-        self.terminal_runner = Some(runner);
+        self.terminal_runner = Arc::new(RwLock::new(Some(runner)));
         self
+    }
+
+    pub async fn set_terminal_runner(&self, runner: Option<Arc<dyn TerminalRunner>>) {
+        *self.terminal_runner.write().await = runner;
     }
 
     /// Compiles a fresh Context Capsule and records a Brain Swap ledger marker when switching models.
@@ -492,7 +501,8 @@ impl AgentSession {
             })
             .await;
 
-        let tools = canonical_tools(self.terminal_runner.is_some());
+        let has_terminal = self.terminal_runner.read().await.is_some();
+        let tools = canonical_tools(has_terminal);
         let mut final_text = String::new();
         let mut steps_used = 0usize;
 
@@ -593,6 +603,11 @@ impl AgentSession {
         }
 
         {
+            let hist_snapshot = {
+                let hist = self.history.read().await;
+                let tail = hist.len().saturating_sub(60);
+                serde_json::to_string(&hist[tail..]).ok()
+            };
             let mut ctx = self.context_store.write().await;
             let summary = format!(
                 "User asked: {}\nOutcome: {}",
@@ -600,6 +615,9 @@ impl AgentSession {
                 final_text.chars().take(300).collect::<String>()
             );
             ctx.append_ledger_entry(&label, &summary)?;
+            if let Some(hist_json) = hist_snapshot {
+                let _ = ctx.save_chat_history_json(&hist_json);
+            }
         }
 
         let _ = event_tx
@@ -624,6 +642,16 @@ impl AgentSession {
         self.record_snapshot(&patch.path).await;
         self.vfs.write_file(&patch.path, &patch.new_content).await?;
         Ok(patch.report)
+    }
+
+    /// Discards a proposed diff card without modifying workspace files.
+    pub async fn reject_pending_patch(&self, proposal_id: &str) -> Result<bool> {
+        Ok(self.pending_patches.write().await.remove(proposal_id).is_some())
+    }
+
+    /// Lists all pending proposed diff cards awaiting review.
+    pub async fn list_pending_patches(&self) -> Vec<PendingPatch> {
+        self.pending_patches.read().await.values().cloned().collect()
     }
 
     /// Rolls back all file edits recorded in the session snapshot stack.
@@ -771,7 +799,9 @@ impl AgentSession {
                 }
                 let runner = self
                     .terminal_runner
-                    .as_ref()
+                    .read()
+                    .await
+                    .clone()
                     .ok_or_else(|| IncodeError::Runtime("terminal runner not configured".into()))?;
                 let timeout = tc
                     .arguments

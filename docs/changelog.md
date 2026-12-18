@@ -30,8 +30,14 @@ All notable changes to **Incode IDE** are documented in this file.
   - `ui/`: Wired `@tauri-apps/api` dual IPC/HTTP bridge in `ui/src/api.ts`, Voice-to-Prompt (`Mic`), Custom Brain builder, GitHub OAuth Device Flow modal, Git branch/pull/draft controls, and GGUF model manager modal.
   - `.github/workflows/ci.yml`: Added GitHub Actions CI pipeline for UI build, Rust/C tests, Tauri check, and Android NDK `arm64-v8a` check.
 - **Branding & Monochrome Design**
-  - Replaced initial graphics with the monochrome Incode orbit-dot logo (`docs/assets/incode-logo.svg` and `src-tauri/icons/*`).
-  - Redesigned `ui/src/styles.css`, CodeMirror 6 (`HighlightStyle` + `EditorView.theme`), `xterm.js`, `docs/assets/incode-preview.svg`, and `README.md` badges to match Antigravity's strict monochrome charcoal palette (`#141416`, `#1b1b1e`, `#242428`, `#f4f4f5`).
+  - Replaced initial graphics with the monochrome Incode orbit-dot logo (`docs/assets/incode-logo.svg` and `src-tauri/icons/*`), scaled logo smaller and standardized branding to **Incode IDE**.
+  - Redesigned `ui/src/styles.css`, CodeMirror 6 (`HighlightStyle` + `EditorView.theme`), `xterm.js`, `docs/assets/incode-preview.svg`, and `README.md` badges to match Antigravity's strict monochrome charcoal palette (`#141416`, `#1b1b1e`, `#242428`, `#f4f4f5`) with a 3-column tablet/desktop split layout.
+- **Runtime, Persistence & Android Native Bridges**
+  - `crates/incode-core`: Added persisted `.agent-context/chat_history.json` loading/saving, `reject_pending_patch` / `list_pending_patches`, and dynamic `set_terminal_runner`.
+  - `crates/incode-runtime`: Added `RemoteSshExecutor` (`ssh.rs`) and `PRootBootstrapManager` (`proot.rs`) with SHA-256 archive verification; configured target-specific TLS (`default-tls` on Windows, `rustls-tls` on non-Windows/Android NDK).
+  - `crates/incode-bridge` & `src-tauri`: Added AI-assisted 2–5 word commit drafting with fallback, `delete_file`, `reject_pending_patch`, toolchain pack management, SSH target persistence & runtime switching (50 Tauri commands).
+  - `native/android/`: Added Kotlin templates `IncodeAgentService.kt` (Foreground Service) and `IncodeVaultPlugin.kt` (Android Keystore AES-256-GCM vault).
+  - `ui/`: Added persistent chat & pending diff restoration, Diff Card Reject button, file creation/deletion controls, and Remote SSH + PRoot runtime switcher.
 
 ### Fixed
 - Resolved a re-entrant `std::sync::Mutex` deadlock in `IndexStore::generate_architecture_summary` (`crates/incode-index/src/store.rs`) by dropping the connection guard before calling `search_symbols_sync`.

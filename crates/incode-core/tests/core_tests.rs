@@ -190,4 +190,43 @@ async fn brain_swap_preserves_knowledge_base_and_dirty_state() {
     assert!(capsule.contains("Update greeting"));
     assert!(capsule.contains("src/main.rs"));
     assert!(capsule.contains("println!(\"new\")"));
+
+    // Verify persisted chat history reloads cleanly into a new AgentSession
+    let reloaded_ctx = AgentContextStore::at_base_dir(dir.path()).unwrap();
+    let reloaded_session = AgentSession::new("demo-repo", vfs.clone(), reloaded_ctx);
+    let hist = reloaded_session.history.read().await;
+    assert!(hist.iter().any(|m| m.content.contains("Update greeting")));
+}
+
+#[tokio::test]
+async fn propose_diffs_can_be_listed_and_rejected() {
+    let vfs = Arc::new(RamVfs::new(None));
+    vfs.seed_entries(vec![(
+        "src/main.rs".into(),
+        Some("s1".into()),
+        20,
+        Some("fn main() {\n    println!(\"old\");\n}\n".into()),
+    )])
+    .await;
+
+    let session = AgentSession::new("demo", vfs.clone(), AgentContextStore::memory_only());
+    *session.approval_policy.write().await = ApprovalPolicy::ProposeDiffs;
+
+    let model = MockBrain {
+        name: "gemini:test",
+        seen_system_prompts: Arc::new(Mutex::new(Vec::new())),
+        emit_edit_tool: true,
+    };
+    let (tx, _rx) = mpsc::channel(16);
+    session
+        .run_user_prompt(&model, "Propose edit", Some("src/main.rs"), Some(1), 3, tx)
+        .await
+        .unwrap();
+
+    let pending = session.list_pending_patches().await;
+    assert_eq!(pending.len(), 1);
+    assert!(session.reject_pending_patch(&pending[0].id).await.unwrap());
+    assert!(session.list_pending_patches().await.is_empty());
+    // File remained untouched
+    assert!(vfs.read_file("src/main.rs").await.unwrap().contains("old"));
 }

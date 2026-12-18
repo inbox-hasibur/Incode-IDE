@@ -1,4 +1,5 @@
 use incode_providers::BrainProfile;
+use incode_runtime::RemoteSshTarget;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,9 @@ pub struct PersistedConfig {
     #[serde(default)]
     pub custom_profiles: Vec<BrainProfile>,
     pub github_oauth_client_id: Option<String>,
+    #[serde(default)]
+    pub ssh_targets: Vec<RemoteSshTarget>,
+    pub active_ssh_target_id: Option<String>,
 }
 
 /// App-private secret store persisted under `<data_dir>/vault.json` (never inside repo workspaces).

@@ -85,6 +85,36 @@ export interface InstalledGgufModel {
   size_bytes: number;
 }
 
+export interface InstalledToolchain {
+  id: string;
+  archive_path: string;
+  sha256: string;
+  size_bytes: number;
+}
+
+export interface RemoteSshTarget {
+  id: string;
+  label: string;
+  host: string;
+  port: number;
+  user: string;
+  remote_workspace: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  provider_label?: string | null;
+}
+
+export interface PendingPatch {
+  id: string;
+  path: string;
+  new_content: string;
+  report: DiffReport;
+}
+
 export interface ToolchainPack {
   id: string;
   display_name: string;
@@ -207,6 +237,17 @@ export const api = {
           method: "POST",
           body: JSON.stringify({ path, content }),
         }),
+
+  deleteFile: async (path: string) => {
+    if (isTauriRuntime()) {
+      await invoke("delete_file", { path });
+      return { ok: true };
+    }
+    return requestJson<{ ok: boolean }>("/api/files/delete", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    });
+  },
 
   searchSymbols: async (q: string) =>
     isTauriRuntime()
@@ -346,6 +387,24 @@ export const api = {
           body: JSON.stringify({ proposal_id }),
         }),
 
+  rejectPatch: async (proposal_id: string) =>
+    isTauriRuntime()
+      ? { rejected: await invoke<boolean>("reject_pending_patch", { proposalId: proposal_id }) }
+      : requestJson<{ rejected: boolean }>("/api/agent/reject-patch", {
+          method: "POST",
+          body: JSON.stringify({ proposal_id }),
+        }),
+
+  pendingPatches: async () =>
+    isTauriRuntime()
+      ? { patches: await invoke<PendingPatch[]>("pending_patches") }
+      : requestJson<{ patches: PendingPatch[] }>("/api/agent/pending-patches"),
+
+  chatHistory: async () =>
+    isTauriRuntime()
+      ? { history: await invoke<ChatMessage[]>("chat_history") }
+      : requestJson<{ history: ChatMessage[] }>("/api/agent/history"),
+
   rollback: async () =>
     isTauriRuntime()
       ? { reverted_path: await invoke<string | null>("rollback_snapshot") }
@@ -397,6 +456,68 @@ export const api = {
     isTauriRuntime()
       ? { toolchains: await invoke<ToolchainPack[]>("toolchains") }
       : requestJson<{ toolchains: ToolchainPack[] }>("/api/runtime/toolchains"),
+
+  toolchainInstalled: async () =>
+    isTauriRuntime()
+      ? { installed: await invoke<InstalledToolchain[]>("toolchain_installed") }
+      : requestJson<{ installed: InstalledToolchain[] }>("/api/runtime/toolchains/installed"),
+
+  toolchainInstall: async (pack_id: string, url: string, expected_sha256?: string) =>
+    isTauriRuntime()
+      ? {
+          installed: await invoke<InstalledToolchain>("toolchain_install", {
+            packId: pack_id,
+            url,
+            expectedSha256: expected_sha256 ?? null,
+          }),
+        }
+      : requestJson<{ installed: InstalledToolchain }>("/api/runtime/toolchains/install", {
+          method: "POST",
+          body: JSON.stringify({ pack_id, url, expected_sha256 }),
+        }),
+
+  toolchainRemove: async (pack_id: string) =>
+    isTauriRuntime()
+      ? { removed: await invoke<boolean>("toolchain_remove", { packId: pack_id }) }
+      : requestJson<{ removed: boolean }>("/api/runtime/toolchains/remove", {
+          method: "POST",
+          body: JSON.stringify({ pack_id }),
+        }),
+
+  listSshTargets: async () => {
+    if (isTauriRuntime()) {
+      const [active_ssh_target_id, targets] = await invoke<[string | null, RemoteSshTarget[]]>(
+        "list_ssh_targets"
+      );
+      return { active_ssh_target_id, targets };
+    }
+    return requestJson<{ active_ssh_target_id: string | null; targets: RemoteSshTarget[] }>(
+      "/api/runtime/ssh"
+    );
+  },
+
+  upsertSshTarget: async (target: RemoteSshTarget) => {
+    if (isTauriRuntime()) {
+      await invoke("upsert_ssh_target", { target });
+      return { ok: true };
+    }
+    return requestJson<{ ok: boolean }>("/api/runtime/ssh", {
+      method: "POST",
+      body: JSON.stringify(target),
+    });
+  },
+
+  selectRuntime: async (ssh_target_id: string | null) =>
+    isTauriRuntime()
+      ? {
+          active: await invoke<string>("select_execution_target", {
+            sshTargetId: ssh_target_id,
+          }),
+        }
+      : requestJson<{ active: string }>("/api/runtime/select", {
+          method: "POST",
+          body: JSON.stringify({ ssh_target_id }),
+        }),
 
   subscribeAgentEvents: (onEvent: (ev: AgentEvent) => void): (() => void) => {
     if (isTauriRuntime()) {

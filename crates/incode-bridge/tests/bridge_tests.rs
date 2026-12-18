@@ -92,4 +92,20 @@ async fn bridge_api_opens_local_workspace_indexes_and_swaps_brains() {
     let reloaded = AppEngine::new(data_dir.path());
     let (active, _) = reloaded.list_brains().await;
     assert_eq!(active, "openrouter-deepseek");
+
+    // 6. Save SSH target & switch runtime backend
+    reloaded
+        .upsert_ssh_target(incode_runtime::RemoteSshTarget {
+            id: "dev".into(),
+            label: "Dev VM".into(),
+            host: "10.0.0.2".into(),
+            port: 22,
+            user: "dev".into(),
+            remote_workspace: "/srv/repo".into(),
+        })
+        .unwrap();
+    let (_, targets) = reloaded.list_ssh_targets();
+    assert_eq!(targets.len(), 1);
+    assert_eq!(reloaded.select_execution_target(Some("dev")).await.unwrap(), "dev");
+    assert_eq!(reloaded.select_execution_target(None).await.unwrap(), "local");
 }

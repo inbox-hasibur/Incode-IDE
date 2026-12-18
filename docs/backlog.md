@@ -43,7 +43,7 @@
   - Define async trait for `list_dir`, `read_file`, `write_file`, `stat`, and `search`.
   - Track unsaved/modified buffers in an overlay so diffs and AI tools see live edits before committing.
 - [~] **INC-105** (`P0`, `src-tauri`) **Secure Credential Vault (Keystore / Keychain)**
-  - Store GitHub OAuth/PAT and AI API keys exclusively in Android Keystore / iOS Keychain. *(Implemented `ConfigVault` + GitHub OAuth Device Flow `GitHubDeviceFlowClient` + UI sign-in flow; native Android Keystore / iOS Keychain plugin binding pending mobile build.)*
+  - Store GitHub OAuth/PAT and AI API keys exclusively in Android Keystore / iOS Keychain. *(Implemented `ConfigVault`, GitHub OAuth Device Flow, and Android Keystore AES-256-GCM Kotlin bridge `native/android/IncodeVaultPlugin.kt`; Android/iOS project init pending mobile SDK.)*
 - [x] **INC-106** (`P0`, `incode-git`) **Direct GitHub Mode — Tree & Lazy Blob Loader**
   - Fetch repo tree via GitHub REST API (`GET /repos/{owner}/{repo}/git/trees/{sha}?recursive=1`) using `reqwest` + `tokio`.
   - Lazily fetch file blobs on open into an in-memory LRU cache (with optional bounded disk metadata cache) and handle binary/large-file guards cleanly.
@@ -109,16 +109,16 @@
 
 - [x] **INC-401** (`P1`, `incode-runtime` / `ui`) **Rust PTY & `xterm.js` Mobile Terminal**
   - Upgraded `TerminalSessionManager` to real OS PTY (`portable-pty`: ConPTY on Windows, `openpty` on Unix/Android) with terminal resize sync (`FitAddon` <-> `resize`) and soft control keys (`Ctrl+C`, `Tab`, `ls`, `git status`).
-- [ ] **INC-402** (`P1`, `src-tauri`) **Android Foreground Service for Agent & Build Persistence**
-  - Keep active agent loops, downloads, and long builds alive when the screen locks or user switches apps, with ongoing notification progress & cancel button.
+- [~] **INC-402** (`P1`, `src-tauri`) **Android Foreground Service for Agent & Build Persistence**
+  - Implemented Kotlin service template `native/android/IncodeAgentService.kt` (`FOREGROUND_SERVICE_DATA_SYNC` with ongoing progress & Stop action); manifest wiring after `cargo tauri android init` pending Android SDK.
 - [~] **INC-403** (`P1`, `incode-runtime`) **Android `PRoot` Bootstrap & On-Demand ARM64 Toolchains**
-  - `PRootConfig` command builder and ARM64 toolchain pack catalog implemented; binary download/extraction + on-device Android verification pending.
+  - `PRootConfig` command builder, `PRootBootstrapManager` (streaming download + SHA-256 verification + removal), and UI toolchain panel implemented; physical Android `execve` verification pending device/NDK.
 - [x] **INC-404** (`P1`, `incode-core`) **`run_terminal` Agent Tool & Self-Healing Build Loop**
   - Execute workspace commands bounded by timeout & output limit, gated by `ApprovalPolicy::FullAutonomous`, returning exit code + diagnostics to the agent loop.
 - [x] **INC-405** (`P1`, `incode-providers`) **CLI Subprocess AI Provider (`stdin`/`stdout`)**
   - Spawn external CLI coding agents and bridge prompts, workspace context, and tool requests over structured `stdin`/`stdout` JSON or `<tool_call>` fallback streams.
-- [~] **INC-406** (`P1`, `incode-runtime`) **Remote SSH Execution & Terminal Backend (iOS + Offload)**
-  - `RemoteSshTarget` model defined; `russh` transport wiring pending.
+- [x] **INC-406** (`P1`, `incode-runtime`) **Remote SSH Execution & Terminal Backend (iOS + Offload)**
+  - Implemented `RemoteSshExecutor` (`TerminalRunner` via OpenSSH `BatchMode`), `ConfigVault` SSH target persistence, dynamic runtime switching in `AgentSession`, and UI SSH target manager.
 
 ---
 
@@ -146,6 +146,6 @@
 - [x] **INC-602** (`P2`, `ui`) **Voice-to-Prompt & Mobile Quick Actions**
   - Added Web Speech `SpeechRecognition` Voice-to-Prompt (`Mic`), quick slash chips (`/arch`, `/diff`, `/review`, `/fix`, `/test`), and commit message draft generator (`Draft`).
 - [x] **INC-603** (`P1`, `incode-core` / `ci`) **Automated Test Suite & Mocked Integration Harness**
-  - Automated integration suites (18 tests) covering VFS, SecretRedactor, Brain Swap Context Capsule, Tree-sitter + SQLite + hybrid vector indexing, Direct GitHub API & OAuth Device Flow mocks, `libgit2` pull/push, Gemini/OpenRouter SSE mocks, CLI subprocess piping, GGUF SHA-256 manager, `portable-pty` shell execution, and Axum bridge endpoints.
+  - Automated integration suites (21 tests) covering VFS, SecretRedactor, Brain Swap & `chat_history.json` persistence, `ProposeDiffs` patch rejection, Tree-sitter + SQLite + hybrid vector indexing, Direct GitHub API & OAuth Device Flow mocks, `libgit2` pull/push, Gemini/OpenRouter SSE mocks, CLI subprocess piping, GGUF SHA-256 manager, `portable-pty` shell execution, `PRootBootstrapManager`, `RemoteSshExecutor`, and Axum bridge endpoints.
 - [x] **INC-604** (`P2`, `ci`) **CI/CD Build & Release Pipeline**
   - Added `.github/workflows/ci.yml` running UI TypeScript/Vite build, Rust+C integration tests, Tauri check, and Android NDK `arm64-v8a` cross-compile checks.
