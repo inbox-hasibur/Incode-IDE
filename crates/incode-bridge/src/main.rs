@@ -1,8 +1,20 @@
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use incode_bridge::{AppEngine, build_router};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::path::PathBuf;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tokio::net::TcpListener;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tracing_subscriber::EnvFilter;
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn main() -> anyhow::Result<()> {
+    anyhow::bail!(
+        "incode-bridge localhost HTTP/WS server is disabled on Android and iOS; use Tauri 2.0 IPC"
+    );
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()

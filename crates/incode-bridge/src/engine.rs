@@ -1,9 +1,12 @@
-use crate::vault::{ConfigVault, RecentWorkspace};
+use crate::vault::{
+    ConfigVault, KNOWN_SECRET_KEYS, OpenBufferSnapshot, RecentWorkspace, SecretStatus, SecretStore,
+    WorkspaceViewState,
+};
 use incode_core::{
     AgentContextSnapshot, AgentContextStore, AgentEvent, AgentSession, ApprovalPolicy,
     ChatMessage, CompletionRequest, DiffReport, DirtyChange, FileEntry, IncodeError, LocalVfs,
     ModelStreamEvent, PendingPatch, RamVfs, Result, SecretRedactor, TerminalRunner, TextMatch,
-    VfsProvider, compute_diff,
+    VfsProvider, compute_diff, normalize_rel_path,
 };
 use incode_git::{
     DeviceFlowStart, DirectGitHubClient, GitBranchInfo, GitCommitSummary, GitHubDeviceFlowClient,
@@ -36,19 +39,15 @@ pub struct WorkspaceInfo {
     pub approval_policy: ApprovalPolicy,
     #[serde(default)]
     pub tree_truncated: bool,
-}
-
-/// Boolean presence flags for stored credentials without exposing secret values.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SecretStatus {
-    pub gemini_api_key: bool,
-    pub openrouter_api_key: bool,
-    pub custom_openai_api_key: bool,
-    pub github_token: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_file_path: Option<String>,
+    #[serde(default)]
+    pub open_buffers: Vec<OpenBufferSnapshot>,
 }
 
 /// Active workspace container owning VFS, AST index, Git mode, and Agent session.
 pub struct ActiveWorkspace {
+    pub key: String,
     pub name: String,
     pub mode: RepoMode,
     pub repo_ref: Option<GitHubRepoRef>,
@@ -65,6 +64,7 @@ pub struct ActiveWorkspace {
 pub struct AppEngine {
     pub data_dir: PathBuf,
     pub vault: ConfigVault,
+    pub secret_store: Arc<dyn SecretStore>,
     pub workspace: Arc<RwLock<Option<ActiveWorkspace>>>,
     pub providers: Arc<RwLock<ProviderRegistry>>,
     pub github_token: Arc<RwLock<Option<String>>>,
@@ -76,10 +76,19 @@ pub struct AppEngine {
 impl AppEngine {
     pub fn new(data_dir: impl Into<PathBuf>) -> Self {
         let dir = data_dir.into();
+        let store = Arc::new(ConfigVault::new(&dir));
+        Self::with_secret_store(dir, store)
+    }
+
+    /// Creates an engine backed by a custom `SecretStore` (e.g., Android Keystore / iOS Keychain).
+    pub fn with_secret_store(
+        data_dir: impl Into<PathBuf>,
+        secret_store: Arc<dyn SecretStore>,
+    ) -> Self {
+        let dir = data_dir.into();
         let _ = std::fs::create_dir_all(&dir);
         let vault = ConfigVault::new(&dir);
         let cfg = vault.load_config();
-        let saved_secrets = vault.load_secrets();
         let (event_tx, _) = broadcast::channel(256);
 
         let mut providers = ProviderRegistry::with_defaults();
@@ -89,9 +98,17 @@ impl AppEngine {
         if let Some(brain_id) = cfg.active_brain_id {
             let _ = providers.select_brain(&brain_id);
         }
-        for (k, v) in &saved_secrets.entries {
-            if k != "github_token" {
-                providers.set_secret(k, v);
+
+        let mut stored_github_token = None;
+        for &key in KNOWN_SECRET_KEYS {
+            if let Ok(Some(val)) = secret_store.get(key)
+                && !val.trim().is_empty()
+            {
+                if key == "github_token" {
+                    stored_github_token = Some(val);
+                } else {
+                    providers.set_secret(key, val);
+                }
             }
         }
         if let Ok(tok) = std::env::var("GEMINI_API_KEY") {
@@ -103,11 +120,12 @@ impl AppEngine {
         let github_token = std::env::var("GITHUB_TOKEN")
             .ok()
             .filter(|s| !s.trim().is_empty())
-            .or_else(|| saved_secrets.entries.get("github_token").cloned());
+            .or(stored_github_token);
 
         Self {
             data_dir: dir,
             vault,
+            secret_store,
             workspace: Arc::new(RwLock::new(None)),
             providers: Arc::new(RwLock::new(providers)),
             github_token: Arc::new(RwLock::new(github_token)),
@@ -162,17 +180,21 @@ impl AppEngine {
             prov.active_brain_id.clone()
         };
 
-        let info = WorkspaceInfo {
-            name: name.clone(),
-            mode: RepoMode::LocalStorage,
-            repo_ref: repo_ref.clone(),
-            local_path: Some(canon.display().to_string()),
+        let ws_key = workspace_key_from(RepoMode::LocalStorage, repo_ref.as_ref(), Some(&canon), &name);
+        let approval_policy = *session.approval_policy.read().await;
+        let info = self.build_workspace_info(
+            &ws_key,
+            name.clone(),
+            RepoMode::LocalStorage,
+            repo_ref.clone(),
+            Some(&canon),
             active_brain_id,
-            approval_policy: *session.approval_policy.read().await,
-            tree_truncated: false,
-        };
+            approval_policy,
+            false,
+        );
 
         *self.workspace.write().await = Some(ActiveWorkspace {
+            key: ws_key,
             name,
             mode: RepoMode::LocalStorage,
             repo_ref,
@@ -257,18 +279,33 @@ impl AppEngine {
             repo: repo.to_string(),
             branch: active_branch,
         };
+        let ws_key = workspace_key_from(RepoMode::DirectGitHub, Some(&repo_ref), None, &name);
 
-        let info = WorkspaceInfo {
-            name: name.clone(),
-            mode: RepoMode::DirectGitHub,
-            repo_ref: Some(repo_ref.clone()),
-            local_path: None,
+        // Re-hydrate uncommitted Direct GitHub dirty buffers stored before Android WebView/process death.
+        let saved_view = self.vault.workspace_state(&ws_key);
+        for buf in &saved_view.open_buffers {
+            if buf.dirty
+                && let Some(content) = &buf.unsaved_content
+                && ram_vfs.write_file(&buf.path, content).await.is_ok()
+            {
+                let _ = index.index_file(&buf.path, content);
+            }
+        }
+
+        let approval_policy = *session.approval_policy.read().await;
+        let info = self.build_workspace_info(
+            &ws_key,
+            name.clone(),
+            RepoMode::DirectGitHub,
+            Some(repo_ref.clone()),
+            None,
             active_brain_id,
-            approval_policy: *session.approval_policy.read().await,
-            tree_truncated: truncated,
-        };
+            approval_policy,
+            truncated,
+        );
 
         *self.workspace.write().await = Some(ActiveWorkspace {
+            key: ws_key,
             name,
             mode: RepoMode::DirectGitHub,
             repo_ref: Some(repo_ref),
@@ -374,15 +411,16 @@ impl AppEngine {
         };
         let active_brain_id = self.providers.read().await.active_brain_id.clone();
         let approval_policy = *ws.session.approval_policy.read().await;
-        Ok(Some(WorkspaceInfo {
-            name: ws.name.clone(),
-            mode: ws.mode,
-            repo_ref: ws.repo_ref.clone(),
-            local_path: ws.local_path.as_ref().map(|p| p.display().to_string()),
+        Ok(Some(self.build_workspace_info(
+            &ws.key,
+            ws.name.clone(),
+            ws.mode,
+            ws.repo_ref.clone(),
+            ws.local_path.as_ref(),
             active_brain_id,
             approval_policy,
-            tree_truncated: ws.truncated,
-        }))
+            ws.truncated,
+        )))
     }
 
     pub async fn list_files(&self) -> Result<Vec<FileEntry>> {
@@ -391,47 +429,68 @@ impl AppEngine {
     }
 
     pub async fn read_file(&self, path: &str) -> Result<String> {
-        let (vfs, index) = {
+        let (ws_key, vfs, index) = {
             let guard = self.workspace.read().await;
             let ws = guard
                 .as_ref()
                 .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
-            (ws.vfs.clone(), ws.index.clone())
+            (ws.key.clone(), ws.vfs.clone(), ws.index.clone())
         };
-        let content = vfs.read_file(path).await?;
-        let _ = index.index_file(path, &content);
+        let norm_path = normalize_rel_path(path)?;
+        let content = vfs.read_file(&norm_path).await?;
+        let _ = index.index_file(&norm_path, &content);
+        self.record_open_buffer(&ws_key, &norm_path, false, None);
         Ok(content)
     }
 
     pub async fn write_file(&self, path: &str, content: &str) -> Result<Vec<AstSymbol>> {
-        let (vfs, index) = {
+        let (ws_key, mode, vfs, index) = {
             let guard = self.workspace.read().await;
             let ws = guard
                 .as_ref()
                 .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
-            (ws.vfs.clone(), ws.index.clone())
+            (ws.key.clone(), ws.mode, ws.vfs.clone(), ws.index.clone())
         };
-        vfs.write_file(path, content).await?;
-        let _ = index.index_file(path, content);
-        index.symbols_for_file(path)
+        let norm_path = normalize_rel_path(path)?;
+        vfs.write_file(&norm_path, content).await?;
+        let _ = index.index_file(&norm_path, content);
+        let dirty = mode == RepoMode::DirectGitHub;
+        self.record_open_buffer(
+            &ws_key,
+            &norm_path,
+            dirty,
+            if dirty { Some(content) } else { None },
+        );
+        index.symbols_for_file(&norm_path)
     }
 
     pub async fn delete_file(&self, path: &str) -> Result<()> {
-        let vfs = self.current_vfs().await?;
-        vfs.delete_file(path).await
-    }
-
-    pub async fn revert_file(&self, path: &str) -> Result<String> {
-        let (vfs, index) = {
+        let (ws_key, vfs) = {
             let guard = self.workspace.read().await;
             let ws = guard
                 .as_ref()
                 .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
-            (ws.vfs.clone(), ws.index.clone())
+            (ws.key.clone(), ws.vfs.clone())
         };
-        vfs.revert_file(path).await?;
-        let restored = vfs.read_file(path).await?;
-        let _ = index.index_file(path, &restored);
+        let norm_path = normalize_rel_path(path)?;
+        vfs.delete_file(&norm_path).await?;
+        self.remove_open_buffer(&ws_key, &norm_path);
+        Ok(())
+    }
+
+    pub async fn revert_file(&self, path: &str) -> Result<String> {
+        let (ws_key, vfs, index) = {
+            let guard = self.workspace.read().await;
+            let ws = guard
+                .as_ref()
+                .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
+            (ws.key.clone(), ws.vfs.clone(), ws.index.clone())
+        };
+        let norm_path = normalize_rel_path(path)?;
+        vfs.revert_file(&norm_path).await?;
+        let restored = vfs.read_file(&norm_path).await?;
+        let _ = index.index_file(&norm_path, &restored);
+        self.record_open_buffer(&ws_key, &norm_path, false, None);
         Ok(restored)
     }
 
@@ -481,6 +540,76 @@ impl AppEngine {
             return Ok(Some(info));
         }
         Ok(None)
+    }
+
+    fn build_workspace_info(
+        &self,
+        ws_key: &str,
+        name: String,
+        mode: RepoMode,
+        repo_ref: Option<GitHubRepoRef>,
+        local_path: Option<&PathBuf>,
+        active_brain_id: String,
+        approval_policy: ApprovalPolicy,
+        tree_truncated: bool,
+    ) -> WorkspaceInfo {
+        let view_state = self.vault.workspace_state(ws_key);
+        WorkspaceInfo {
+            name,
+            mode,
+            repo_ref,
+            local_path: local_path.map(|p| p.display().to_string()),
+            active_brain_id,
+            approval_policy,
+            tree_truncated,
+            active_file_path: view_state.active_file_path,
+            open_buffers: view_state.open_buffers,
+        }
+    }
+
+    fn record_open_buffer(
+        &self,
+        ws_key: &str,
+        path: &str,
+        dirty: bool,
+        unsaved_content: Option<&str>,
+    ) {
+        let mut state = self.vault.workspace_state(ws_key);
+        state.active_file_path = Some(path.to_string());
+        if let Some(existing) = state.open_buffers.iter_mut().find(|b| b.path == path) {
+            existing.dirty = dirty;
+            existing.unsaved_content = unsaved_content.map(|s| s.to_string());
+        } else {
+            state.open_buffers.push(OpenBufferSnapshot {
+                path: path.to_string(),
+                dirty,
+                unsaved_content: unsaved_content.map(|s| s.to_string()),
+                cursor_line: None,
+            });
+            if state.open_buffers.len() > 24 {
+                let overflow = state.open_buffers.len() - 24;
+                state.open_buffers.drain(0..overflow);
+            }
+        }
+        self.vault.save_workspace_state(ws_key, state);
+    }
+
+    fn remove_open_buffer(&self, ws_key: &str, path: &str) {
+        let mut state = self.vault.workspace_state(ws_key);
+        state.open_buffers.retain(|b| b.path != path);
+        if state.active_file_path.as_deref() == Some(path) {
+            state.active_file_path = state.open_buffers.first().map(|b| b.path.clone());
+        }
+        self.vault.save_workspace_state(ws_key, state);
+    }
+
+    fn clear_dirty_buffers(&self, ws_key: &str) {
+        let mut state: WorkspaceViewState = self.vault.workspace_state(ws_key);
+        for buf in &mut state.open_buffers {
+            buf.dirty = false;
+            buf.unsaved_content = None;
+        }
+        self.vault.save_workspace_state(ws_key, state);
     }
 
     fn record_recent_workspace(&self, info: &WorkspaceInfo) {
@@ -697,12 +826,13 @@ impl AppEngine {
         target_branch: Option<&str>,
         push_after_local_commit: bool,
     ) -> Result<String> {
-        let (mode, repo_ref, ram_vfs, local_path, session) = {
+        let (ws_key, mode, repo_ref, ram_vfs, local_path, session) = {
             let guard = self.workspace.read().await;
             let ws = guard
                 .as_ref()
                 .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
             (
+                ws.key.clone(),
                 ws.mode,
                 ws.repo_ref.clone(),
                 ws.ram_vfs.clone(),
@@ -721,6 +851,7 @@ impl AppEngine {
                 let res = client
                     .commit_ram_changes(&rr.owner, &rr.repo, &rr.branch, target, message, &ram)
                     .await?;
+                self.clear_dirty_buffers(&ws_key);
                 format!(
                     "Committed {} file(s) remotely to {} ({})",
                     res.files_committed, res.branch, res.commit_sha
@@ -800,7 +931,11 @@ impl AppEngine {
     }
 
     pub async fn set_secret(&self, key: &str, value: &str) {
-        self.vault.save_secret(key, value);
+        if value.trim().is_empty() {
+            let _ = self.secret_store.delete(key);
+        } else {
+            let _ = self.secret_store.set(key, value);
+        }
         if key == "github_token" {
             let trimmed = value.trim().to_string();
             *self.github_token.write().await = if trimmed.is_empty() {
@@ -814,6 +949,7 @@ impl AppEngine {
     }
 
     pub async fn secret_status(&self) -> SecretStatus {
+        let store_status = self.secret_store.status().unwrap_or_default();
         let reg = self.providers.read().await;
         let has_key = |secret_key: &str, env_var: &str| -> bool {
             reg.secrets
@@ -825,16 +961,20 @@ impl AppEngine {
                     .unwrap_or(false)
         };
         SecretStatus {
-            gemini_api_key: has_key("gemini_api_key", "GEMINI_API_KEY"),
-            openrouter_api_key: has_key("openrouter_api_key", "OPENROUTER_API_KEY"),
-            custom_openai_api_key: has_key("custom_openai_api_key", "OPENAI_API_KEY"),
-            github_token: self
-                .github_token
-                .read()
-                .await
-                .as_ref()
-                .map(|v| !v.trim().is_empty())
-                .unwrap_or(false),
+            gemini_api_key: store_status.gemini_api_key
+                || has_key("gemini_api_key", "GEMINI_API_KEY"),
+            openrouter_api_key: store_status.openrouter_api_key
+                || has_key("openrouter_api_key", "OPENROUTER_API_KEY"),
+            custom_openai_api_key: store_status.custom_openai_api_key
+                || has_key("custom_openai_api_key", "OPENAI_API_KEY"),
+            github_token: store_status.github_token
+                || self
+                    .github_token
+                    .read()
+                    .await
+                    .as_ref()
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false),
         }
     }
 
@@ -1233,6 +1373,21 @@ impl AppEngine {
             .as_ref()
             .ok_or_else(|| IncodeError::NotFound("no open workspace".into()))?;
         Ok(ws.vfs.clone())
+    }
+}
+
+fn workspace_key_from(
+    mode: RepoMode,
+    repo_ref: Option<&GitHubRepoRef>,
+    local_path: Option<&PathBuf>,
+    fallback_name: &str,
+) -> String {
+    if let Some(p) = local_path {
+        format!("local:{}", p.display())
+    } else if let Some(rr) = repo_ref {
+        format!("github:{}/{}@{}", rr.owner, rr.repo, rr.branch)
+    } else {
+        format!("{mode:?}:{fallback_name}")
     }
 }
 

@@ -1,6 +1,6 @@
 # Incode IDE — Engineering Backlog
 
-> **Reference:** [architecture.md](./architecture.md) · **Last Synced:** 2026-12-18 (`62` Tauri commands · `26` integration tests)  
+> **Reference:** [architecture.md](./architecture.md) · **Last Synced:** 2026-12-19 (`62` Tauri commands · `27` integration tests)  
 > **Priorities:** `P0` = MVP Blocker · `P1` = Core Experience · `P2` = Enhancement / Polish  
 > **Status Legend:** `[ ]` Planned · `[~]` In Progress · `[x]` Done
 
@@ -14,7 +14,7 @@
 | **Milestone 3 — Local Storage (`libgit2`) & Git UX** | 3 | 1 | 0 | Host `libgit2` clone/pull/commit/push/commits UI complete |
 | **Milestone 4 — Execution (`PRoot` + PTY + SSH)** | 4 | 2 | 0 | Real OS PTY, Remote SSH, PRoot manager, Android Kotlin templates |
 | **Milestone 5 — Offline AI (`llama.cpp`) & Vectors** | 2 | 2 | 0 | GGUF manager, GBNF tools, RRF vectors, `native/cpp/` CMake ready |
-| **Milestone 6 — Guardrails & CI/CD** | 4 | 0 | 0 | Approvals, Rollback, Voice, 26 integration tests, GitHub CI |
+| **Milestone 6 — Guardrails & CI/CD** | 4 | 0 | 0 | Approvals, Rollback, Voice, 27 integration tests, GitHub CI |
 
 ---
 
@@ -46,13 +46,13 @@
 - [x] **INC-102** (`P0`, `ui`) **Responsive Mobile IDE Shell & Navigation**
   - Monochrome Antigravity theme (`#141416`, `#1b1b1e`, `#f4f4f5`) with bottom tab bar (**Agent**, **Code**, **Files**, **Git**, **Term**), 3-column desktop/tablet split (`@media (min-width: 960px)`), topbar repo/mode/brain pills + live `#ctx-pill` context usage percentage, multi-tab Open Buffers preserving edits, and 1-tap Recent Repositories.
 - [x] **INC-103** (`P0`, `ui`) **CodeMirror 6 Touch Editor & Keyboard Accessory Bar**
-  - Monochrome syntax highlighting (`@lezer/highlight`), `Mod-s` save, `Mod-f` / `Find` monochrome search bar, `Ctrl/Cmd+Enter` agent shortcuts, `Revert` discard button, AST symbol + dependency count dropdown, and pinned touch accessory bar (`Tab`, `{}`, `()`, `[]`, `=>`, `;`, `/`, `Undo`, `Redo`).
+  - Monochrome syntax highlighting (`@lezer/highlight`), mobile IME hardening (`autocorrect="off"`, `autocapitalize="off"`, `spellcheck="false"`), `Mod-s` save, `Mod-f` / `Find` monochrome search bar, `Ctrl/Cmd+Enter` agent shortcuts, `Revert` discard button, AST symbol + dependency count dropdown, modular `editorModule.ts` WebView buffer recovery across process kills, and `window.visualViewport`-pinned touch accessory bar (`Tab`, `{}`, `()`, `[]`, `=>`, `;`, `/`, `Undo`, `Redo`).
 
 ### Virtual Filesystem & Direct GitHub Mode
 - [x] **INC-104** (`P0`, `incode-core`) **Unified `VfsProvider` Trait & Dirty Buffer Overlay**
   - Async `RamVfs` + `LocalVfs` supporting `list_files`, `read_file`, `write_file`, `delete_file`, `revert_file`, `dirty_changes`, and `search_text`, wired to UI `+` create, `x` delete, `Revert`, and combined Files AST + Full-Text search.
 - [~] **INC-105** (`P0`, `src-tauri`) **Secure Credential Vault (Keystore / Keychain)**
-  - Implemented `ConfigVault` (`config.json` + `0600` `vault.json`), safe boolean `secret_status` badges (`Configured` / `Not Set`), GitHub OAuth Device Flow, and Android Keystore AES-256-GCM Kotlin bridge (`native/android/IncodeVaultPlugin.kt`); Android/iOS binding init pending mobile SDK.
+  - Implemented injectable `SecretStore` trait (`get`, `set`, `delete`, `status`), desktop `ConfigVault` (`config.json` + `0600` `vault.json`), mobile port isolation (`incode-bridge` HTTP/WS server excluded on Android/iOS builds), safe boolean `secret_status` badges (`Configured` / `Not Set`), GitHub OAuth Device Flow, and `@TauriPlugin`/`@Command` Android Keystore AES-256-GCM Kotlin plugin (`native/android/IncodeVaultPlugin.kt`); Android/iOS native plugin wiring init pending mobile SDK.
 - [x] **INC-106** (`P0`, `incode-git`) **Direct GitHub Mode — Tree, Commits & Lazy Blob Loader**
   - Recursive Git Tree API loader (`GET /repos/{owner}/{repo}/git/trees/{sha}?recursive=1`) with truncated large-repo detection, `X-RateLimit-Remaining: 0` reset guidance, HTTP `409`/`422` remote branch conflict detection, remote branch commit history (`DirectGitHubClient::list_commits`), and lazy base64 blob caching into `RamVfs`.
 - [x] **INC-107** (`P0`, `incode-git`) **Direct GitHub Mode — Diff View & Remote Branch Commit**
@@ -148,6 +148,6 @@
 - [x] **INC-602** (`P2`, `ui`) **Voice-to-Prompt & Mobile Quick Actions**
   - `SpeechRecognition` Voice-to-Prompt (`Mic`), slash chips (`/arch`, `/diff`, `/review`, `/fix`, `/test`), AI commit draft (`Draft`), and `Mod-s` / `Ctrl+Enter` shortcuts.
 - [x] **INC-603** (`P1`, `incode-core` / `ci`) **Automated Test Suite & Mocked Integration Harness**
-  - **26 integration tests** covering VFS/Revert, `SecretRedactor`, Brain Swap & `chat_history.json` persistence, `CancellationToken` hard turn abort, `ProposeDiffs` rejection, Tree-sitter AST + SQLite `FTS5` BM25 + dependency edges + hybrid vector search, Direct GitHub truncation/rate-limit/422 + OAuth mocks, `libgit2` pull/push, Gemini 429 retry + OpenRouter SSE mocks, CLI piping, GGUF SHA-256 manager, `LocalLlamaProvider` `<tool_call>` SSE parsing, `portable-pty`, `PRootBootstrapManager`, loopback pure-Rust `russh` SSH, recent workspaces, workspace restore, secret status, runtime capabilities, and Axum routes.
+  - **27 integration tests** covering VFS/Revert, `SecretRedactor`, Brain Swap & `chat_history.json` persistence, `CancellationToken` hard turn abort, `ProposeDiffs` rejection, Tree-sitter AST + SQLite `FTS5` BM25 + dependency edges + hybrid vector search, Direct GitHub truncation/rate-limit/422 + OAuth mocks, `libgit2` pull/push, Gemini 429 retry + OpenRouter SSE mocks, CLI piping, GGUF SHA-256 manager, `LocalLlamaProvider` `<tool_call>` SSE parsing, `portable-pty`, `PRootBootstrapManager`, loopback pure-Rust `russh` SSH, injectable mobile `SecretStore` & WebView `WorkspaceViewState` restart recovery, secret status, runtime capabilities, and Axum routes.
 - [x] **INC-604** (`P2`, `ci`) **CI/CD Build, Docs Sync & Release Pipeline**
   - `.github/workflows/ci.yml` running `scripts/check-docs-sync.mjs`, UI build, Rust+C tests, `incode-tauri` check, and Android NDK `arm64-v8a` cross-compile checks.

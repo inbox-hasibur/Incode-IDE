@@ -2,9 +2,35 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use incode_bridge::{AppEngine, build_router};
+use incode_bridge::{AppEngine, HTTP_BRIDGE_ALLOWED_ON_TARGET, SecretStore, build_router};
 use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use tower::util::ServiceExt;
+
+#[derive(Default)]
+struct MockMobileKeystore {
+    entries: Mutex<HashMap<String, String>>,
+}
+
+impl SecretStore for MockMobileKeystore {
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        Ok(self.entries.lock().unwrap().get(key).cloned())
+    }
+
+    fn set(&self, key: &str, value: &str) -> Result<(), String> {
+        self.entries
+            .lock()
+            .unwrap()
+            .insert(key.to_string(), value.to_string());
+        Ok(())
+    }
+
+    fn delete(&self, key: &str) -> Result<(), String> {
+        self.entries.lock().unwrap().remove(key);
+        Ok(())
+    }
+}
 
 #[tokio::test]
 async fn bridge_api_opens_local_workspace_indexes_and_swaps_brains() {
@@ -16,9 +42,14 @@ async fn bridge_api_opens_local_workspace_indexes_and_swaps_brains() {
         "pub fn mobile_entry() { println!(\"hi\"); }\n",
     )
     .unwrap();
+    std::fs::write(
+        ws_dir.path().join("src/lib.rs"),
+        "pub fn helper() -> usize { 42 }\n",
+    )
+    .unwrap();
 
     let engine = AppEngine::new(data_dir.path());
-    let app = build_router(engine, None);
+    let app = build_router(engine.clone(), None);
 
     // 1. Open local workspace
     let resp = app
@@ -164,6 +195,10 @@ async fn bridge_api_opens_local_workspace_indexes_and_swaps_brains() {
         .unwrap();
     assert_eq!(llama_resp.status(), StatusCode::OK);
 
+    // Read two files so open buffer metadata persists across WebView/process restarts
+    assert!(engine.read_file("src/main.rs").await.unwrap().contains("mobile_entry"));
+    assert!(engine.read_file("src/lib.rs").await.unwrap().contains("helper"));
+
     let restore_resp = app
         .oneshot(
             Request::builder()
@@ -180,4 +215,41 @@ async fn bridge_api_opens_local_workspace_indexes_and_swaps_brains() {
         .unwrap();
     let r_parsed: Value = serde_json::from_slice(&r_bytes).unwrap();
     assert!(r_parsed["workspace"]["name"].is_string());
+    assert_eq!(r_parsed["workspace"]["active_file_path"], "src/lib.rs");
+    let open_bufs = r_parsed["workspace"]["open_buffers"].as_array().unwrap();
+    assert_eq!(open_bufs.len(), 2);
+}
+
+#[tokio::test]
+async fn custom_secret_store_and_webview_state_restore_across_restart() {
+    assert!(HTTP_BRIDGE_ALLOWED_ON_TARGET);
+    let data_dir = tempfile::tempdir().unwrap();
+    let ws_dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(ws_dir.path().join("src")).unwrap();
+    std::fs::write(ws_dir.path().join("src/app.ts"), "export const v = 1;\n").unwrap();
+
+    let keystore = Arc::new(MockMobileKeystore::default());
+    keystore.set("gemini_api_key", "AIzaMockKey").unwrap();
+
+    let eng = AppEngine::with_secret_store(data_dir.path(), keystore.clone());
+    assert!(eng.secret_status().await.gemini_api_key);
+    eng.set_secret("openrouter_api_key", "sk-or-v1-mock").await;
+    assert_eq!(
+        keystore.get("openrouter_api_key").unwrap().as_deref(),
+        Some("sk-or-v1-mock")
+    );
+    eng.set_secret("openrouter_api_key", "").await;
+    assert_eq!(keystore.get("openrouter_api_key").unwrap(), None);
+
+    eng.open_local_workspace(ws_dir.path().to_path_buf(), None)
+        .await
+        .unwrap();
+    eng.read_file("src/app.ts").await.unwrap();
+
+    // Simulate process/WebView recreation with a fresh AppEngine reading ConfigVault + Keystore
+    let restarted = AppEngine::with_secret_store(data_dir.path(), keystore);
+    let restored = restarted.restore_last_workspace().await.unwrap().unwrap();
+    assert_eq!(restored.active_file_path.as_deref(), Some("src/app.ts"));
+    assert_eq!(restored.open_buffers.len(), 1);
+    assert_eq!(restored.open_buffers[0].path, "src/app.ts");
 }

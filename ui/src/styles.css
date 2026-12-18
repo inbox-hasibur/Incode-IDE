@@ -24,7 +24,7 @@ body,
 #app {
   margin: 0;
   padding: 0;
-  height: 100dvh;
+  height: var(--viewport-height, 100dvh);
   width: 100%;
   background: var(--bg);
   color: var(--text);
@@ -35,7 +35,7 @@ body,
 .shell {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: var(--viewport-height, 100dvh);
 }
 
 .topbar {
@@ -358,9 +358,23 @@ button.btn.small {
   display: flex;
   gap: 6px;
   padding: 6px 8px;
+  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
   background: var(--surface);
   border-top: 1px solid var(--border);
   overflow-x: auto;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 20;
+}
+
+.shell.keyboard-open .accessory-bar {
+  padding-bottom: 6px;
+}
+
+@media (max-width: 959px) {
+  .shell.keyboard-open .bottom-nav {
+    display: none;
+  }
 }
 
 .key-btn {
@@ -373,6 +387,8 @@ button.btn.small {
   font-size: 12px;
   flex-shrink: 0;
   cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
 }
 
 .key-btn:hover {

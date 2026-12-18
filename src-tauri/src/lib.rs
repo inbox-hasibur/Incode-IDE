@@ -1,4 +1,4 @@
-use incode_bridge::{AppEngine, RecentWorkspace, SecretStatus, WorkspaceInfo};
+use incode_bridge::{AppEngine, RecentWorkspace, SecretStatus, SecretStore, WorkspaceInfo};
 use incode_core::{
     AgentContextSnapshot, ApprovalPolicy, ChatMessage, DiffReport, DirtyChange, FileEntry,
     PendingPatch, TextMatch,
@@ -13,6 +13,7 @@ use incode_runtime::{
 };
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 struct TauriAppState {
@@ -665,15 +666,24 @@ async fn terminal_kill(
         .map_err(|e| e.to_string())
 }
 
+/// Default desktop and mobile Tauri entrypoint (IPC only; localhost port 4173 HTTP/WS is never started on mobile).
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    run_with_secret_store(None);
+}
+
+/// Starts the Tauri 2.0 shell with an optional injected `SecretStore` (e.g., Android Keystore / iOS Keychain).
+pub fn run_with_secret_store(secret_store: Option<Arc<dyn SecretStore>>) {
     tauri::Builder::default()
-        .setup(|app| {
+        .setup(move |app| {
             let data_dir = app
                 .path()
                 .app_data_dir()
                 .unwrap_or_else(|_| PathBuf::from(".incode-data"));
-            let engine = AppEngine::new(data_dir);
+            let engine = match secret_store.clone() {
+                Some(store) => AppEngine::with_secret_store(data_dir, store),
+                None => AppEngine::new(data_dir),
+            };
 
             let mut rx = engine.subscribe_events();
             let handle = app.handle().clone();

@@ -4,6 +4,13 @@ import { listen } from "@tauri-apps/api/event";
 export type RepoMode = "direct_git_hub" | "local_storage";
 export type ApprovalPolicy = "auto_apply_edits" | "propose_diffs" | "full_autonomous";
 
+export interface OpenBufferSnapshot {
+  path: string;
+  dirty: boolean;
+  unsaved_content?: string | null;
+  cursor_line?: number | null;
+}
+
 export interface WorkspaceInfo {
   name: string;
   mode: RepoMode;
@@ -12,6 +19,8 @@ export interface WorkspaceInfo {
   active_brain_id: string;
   approval_policy: ApprovalPolicy;
   tree_truncated?: boolean;
+  active_file_path?: string | null;
+  open_buffers?: OpenBufferSnapshot[];
 }
 
 export interface FileEntry {
@@ -210,6 +219,14 @@ export type AgentEvent =
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {

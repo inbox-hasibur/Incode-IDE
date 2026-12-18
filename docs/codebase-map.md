@@ -78,21 +78,21 @@ Incode-IDE/
 │   │   │   └── ssh.rs                      # RemoteSshExecutor, SshAuth (pure-Rust russh TerminalRunner)
 │   │   └── tests/runtime_tests.rs          # 6 tests: shell, PRoot binds/bootstrap, russh loopback, PTY, SSH escaping
 │   │
-│   └── incode-bridge/                      # Shared AppEngine + vault + Axum HTTP/WS server serving UI
+│   └── incode-bridge/                      # Shared AppEngine + vault + desktop-only Axum HTTP/WS server
 │       ├── Cargo.toml
 │       ├── src/
-│       │   ├── lib.rs
-│       │   ├── engine.rs                   # AppEngine, ActiveWorkspace, WorkspaceInfo, OAuth/GGUF/SSH/Git/AI
-│       │   ├── server.rs                   # Axum router (/api/*, /ws/agent, /ws/terminal + resize, ServeDir)
-│       │   ├── vault.rs                    # ConfigVault (config.json + SSH targets + 0600 vault.json secrets)
-│       │   └── main.rs                     # Standalone binary entrypoint (127.0.0.1:4173)
-│       └── tests/bridge_tests.rs           # 1 test: workspace, AST/hybrid & text search, secret status, recent repos, SSH
+│       │   ├── lib.rs                      # Public re-exports, HTTP_BRIDGE_ALLOWED_ON_TARGET, mobile server cfg guard
+│       │   ├── engine.rs                   # AppEngine (with_secret_store), ActiveWorkspace, WorkspaceInfo, OpenBuffer recovery
+│       │   ├── server.rs                   # Axum router (/api/*, /ws/agent, /ws/terminal + resize, ServeDir; host-only)
+│       │   ├── vault.rs                    # SecretStore trait, OpenBufferSnapshot, WorkspaceViewState, ConfigVault
+│       │   └── main.rs                     # Standalone desktop/dev bridge binary (127.0.0.1:4173; bails on mobile)
+│       └── tests/bridge_tests.rs           # 2 tests: workspace/search/SSH + injectable SecretStore & WebView restore
 │
 ├── native/                                 # Platform-native mobile & C++ bridges
 │   ├── README.md                           # Android init & C++ NDK/CMake integration checklist
 │   ├── android/
 │   │   ├── IncodeAgentService.kt           # Android ForegroundService for background loops/builds
-│   │   └── IncodeVaultPlugin.kt            # Android Keystore AES-256-GCM secret vault bridge
+│   │   └── IncodeVaultPlugin.kt            # Tauri 2.0 @TauriPlugin/@Command Android Keystore SecretStore plugin
 │   └── cpp/
 │       ├── CMakeLists.txt                  # NDK/desktop CMake linking optional llama.cpp static target
 │       ├── incode_llama_bridge.h           # C ABI declarations (incode_llama_backend_caps, is_linked)
@@ -109,7 +109,7 @@ Incode-IDE/
 │   ├── icons/                              # 32x32.png, 128x128.png, icon.png, icon.ico (Incode orbit-dot mark)
 │   └── src/
 │       ├── main.rs                         # Desktop binary -> incode_tauri_lib::run()
-│       └── lib.rs                          # #[cfg_attr(mobile, tauri::mobile_entry_point)] + 62 #[tauri::command]s
+│       └── lib.rs                          # #[cfg_attr(mobile, tauri::mobile_entry_point)], run_with_secret_store, 62 #[tauri::command]s
 │
 └── ui/                                     # Mobile-first TypeScript + CodeMirror 6 + xterm.js + Tauri IPC frontend
     ├── package.json                        # Vite 6, TypeScript 5.8, @tauri-apps/api, CodeMirror 6, xterm.js
@@ -118,9 +118,14 @@ Incode-IDE/
     ├── index.html                          # Mobile viewport-fit=cover HTML root + favicon link
     ├── public/favicon.svg                  # Monochrome orbit-dot app icon
     └── src/
-        ├── api.ts                          # Dual Tauri invoke/listen + HTTP/WS client & TypeScript models
-        ├── main.ts                         # IncodeApp (5 tabs, Stop/Voice, Text+AST search, Recent Repos, OAuth, GGUF, PTY)
-        └── styles.css                      # Mobile dark theme, safe-area padding, diff boxes, accessory bar
+        ├── modules/
+        │   ├── editorModule.ts             # EditorController (CM6, IME off attrs, visualViewport bar, buffer snapshots)
+        │   ├── gitModule.ts                # GitController (GitHub Direct/Local open, branches, commits, pull/push)
+        │   ├── modalsModule.ts             # ModalsController (Brain Swap, Vault Keys/OAuth, Context, SSH/PRoot/GGUF)
+        │   └── terminalModule.ts           # TerminalController (xterm.js, FitAddon, WebSocket/Tauri PTY bridge)
+        ├── api.ts                          # Dual Tauri invoke/listen + HTTP/WS client, OpenBufferSnapshot, escapeHtml
+        ├── main.ts                         # IncodeApp (<500 lines: 5-tab layout coordinator, agent chat, file/AST filter)
+        └── styles.css                      # Monochrome theme, --viewport-height + .keyboard-open pinning, safe-area padding
 ```
 
 *(Generated/ignored directories present after local builds: `target/`, `Cargo.lock`, `ui/node_modules/`, `ui/dist/`, `src-tauri/gen/`.)*
@@ -221,12 +226,13 @@ flowchart TD
 - **`ssh.rs` (`RemoteSshExecutor`, `SshAuth`):** Pure-Rust `russh` (`ring` crypto backend, zero external `ssh` binary needed on Android/iOS sandboxes) implementing `TerminalRunner` with Password, PrivateKey PEM, IdentityFile, and `~/.ssh/id_ed25519` auth, flag-injection checks, timeout, and output tail capping.
 
 ### 3.6 `crates/incode-bridge` & `src-tauri`
-- **`vault.rs` (`ConfigVault`):** Persists non-secret config (`config.json`: active brain, custom profiles, OAuth client ID, SSH targets, active SSH ID, recent workspaces) and app-private secrets (`vault.json` with `0600` on Unix) under `data_dir`.
+- **`vault.rs` (`SecretStore`, `ConfigVault`, `WorkspaceViewState`):** Defines the `SecretStore` trait (`get`, `set`, `delete`, `status`) backed by `ConfigVault` (`vault.json` with `0600` on Unix) on desktop/dev and cleanly injectable by Android Keystore / iOS Keychain plugins on mobile. Also persists `config.json` preferences (active brain, custom profiles, OAuth client ID, SSH targets, active SSH ID, recent workspaces, and per-workspace `WorkspaceViewState` storing `active_file_path` and `OpenBufferSnapshot` tabs).
 - **`engine.rs` (`AppEngine`):**
-  - Holds `data_dir`, `vault`, `workspace: Arc<RwLock<Option<ActiveWorkspace>>>`, `providers`, `github_token`, `terminal_mgr`, and `event_tx: broadcast::Sender<AgentEvent>`.
+  - Holds `data_dir`, `vault`, `secret_store: Arc<dyn SecretStore>`, `workspace: Arc<RwLock<Option<ActiveWorkspace>>>`, `providers`, `github_token`, `terminal_mgr`, and `event_tx: broadcast::Sender<AgentEvent>` (constructed via `new` or `with_secret_store`).
+  - Automatically persists open tabs and Direct GitHub uncommitted `RamVfs` buffer snapshots across `read_file`, `write_file`, `revert_file`, `delete_file`, and `git_commit_and_optional_push`, restoring them via `WorkspaceInfo` and re-hydrating `RamVfs` overlays when reopening workspaces after Android WebView/process death.
   - Local repos clone into `<data_dir>/repos/<owner>__<repo>`; Direct GitHub `.agent-context/` persists under `<data_dir>/contexts/<owner>__<repo>` alongside `.agent-context/chat_history.json` (up to 60 turns).
   - Supports AI-drafted 2–5 word commit titles (`generate_commit_message` with deterministic fallback), `delete_file`, `revert_file`, `file_edges`, `search_text`, `secret_status` (booleans only), `recent_workspaces`, `restore_last_workspace`, `cancel_agent`, `clear_chat_history`, `llama_status` / `llama_start` / `llama_stop`, `runtime_capabilities`, `reject_pending_patch`, `PRootBootstrapManager` pack operations, and dynamic `select_execution_target` switching between local shell and `RemoteSshExecutor`.
-- **`server.rs` HTTP & WebSocket Endpoints:**
+- **`server.rs` HTTP & WebSocket Endpoints (Desktop/Dev Only; excluded on Android/iOS via `cfg`):**
 
 | Method & Path | Handler (`server.rs`) | `AppEngine` Method |
 | :--- | :--- | :--- |
@@ -292,17 +298,19 @@ flowchart TD
 | `GET /ws/agent` | `ws_agent_events` | `subscribe_events` |
 | `GET /ws/terminal` | `ws_terminal` | `terminal_mgr.spawn_shell` (+ resize JSON control) |
 
-- **`src-tauri/src/lib.rs`:** Registers 62 `#[tauri::command]` handlers backed by `TauriAppState { engine: AppEngine }` (full feature parity with `server.rs` plus `terminal_spawn`, `terminal_send`, `terminal_resize`, `terminal_kill`) and spawns background tasks bridging `agent-event` and `terminal-output` to the WebView.
+- **`src-tauri/src/lib.rs`:** Registers 62 `#[tauri::command]` handlers backed by `TauriAppState { engine: AppEngine }` (full feature parity with `server.rs` plus `terminal_spawn`, `terminal_send`, `terminal_resize`, `terminal_kill`), exposes `run_with_secret_store` for native mobile Keystore/Keychain injection, runs strictly over Tauri IPC on mobile (never starting localhost HTTP/WS port 4173), and bridges `agent-event` and `terminal-output` to the WebView.
 
 ---
 
 ## 4. Frontend Details (`ui/`)
 
 - **`ui/src/api.ts`:**
-  - Dual transport layer: detects `isTauriRuntime()` (`"__TAURI_INTERNALS__" in window`) to route calls automatically via `@tauri-apps/api/core` `invoke` & `@tauri-apps/api/event` `listen`, or falls back seamlessly to `fetch("/api/...")` + WebSockets (`/ws/agent`, `/ws/terminal`) when running via `incode-bridge` or Vite dev server.
-- **`ui/src/main.ts` (`IncodeApp`):**
-  - **State:** `activeTab` (`agent` | `code` | `files` | `git` | `terminal`), `workspace`, `brains`, `activeBrainId`, `files`, `activeFilePath`, `activeFileDirty`, `currentSymbols`, `openBuffers` (`Map<string, OpenBuffer>`), `findMatchIndex`, `editorView` (CodeMirror 6), `terminal` + `fitAddon` (xterm.js), `termConn`, `streamingMsgEl`.
-  - **Theme & Features:** Strict Antigravity-aligned monochrome charcoal palette (`ui/src/styles.css`, CodeMirror 6 `HighlightStyle` via `@lezer/highlight`, monochrome `xterm.js`, `Incode IDE` topbar branding with padded orbit-dot mark, `GitHub Direct (Truncated)` warning badge, live `#ctx-pill` token % meter, and 3-column `@media (min-width: 960px)` split layout on tablets/desktops), Stop/Cancel, Clear chat & Voice-to-Prompt (`SpeechRecognition`), `Ctrl/Cmd+Enter` submit, `Ctrl/Cmd+S` save & `Ctrl/Cmd+F` Find-in-File bar, multi-tab Open Buffers preserving unsaved edits across switches, persisted chat & pending diff restoration, Diff Card Apply/Reject buttons, file create/delete/revert + dependency count & combined AST/Full-Text search, Custom Brain Builder, Key Vault status badges + Gemini Free onboarding guide, GitHub OAuth Device Flow, startup local repo auto-restore & 1-tap Recent Repositories, Recent Commits viewer (both Local & Direct GitHub mode), Branch/Pull/Commit-Draft + push confirmation controls, Remote SSH + host capability badges + PRoot toolchain install/remove controls, GGUF manager + `llama-server` Run/Stop controls, and live `FitAddon` PTY resize syncing.
+  - Dual transport layer: detects `isTauriRuntime()` (`"__TAURI_INTERNALS__" in window`) to route calls automatically via `@tauri-apps/api/core` `invoke` & `@tauri-apps/api/event` `listen`, or falls back seamlessly to `fetch("/api/...")` + WebSockets (`/ws/agent`, `/ws/terminal`) when running via `incode-bridge` or Vite dev server; exports shared `OpenBufferSnapshot` and `escapeHtml`.
+- **`ui/src/main.ts` (`IncodeApp`, <500 lines):** Coordinates global workspace state, 5-tab navigation (`agent` | `code` | `files` | `git` | `terminal`), topbar pills (`#mode-pill`, `#ctx-pill`, `#brain-pill`, `#settings-pill`), Agent chat / streaming / Diff Cards / Voice-to-Prompt, Files AST + Full-Text filter, startup `restoreLastWorkspace()` recovery, and delegates specialized panes cleanly to `ui/src/modules/`:
+  - **`modules/editorModule.ts` (`EditorController`):** Owns CodeMirror 6 setup, strict Antigravity monochrome `HighlightStyle` (`@lezer/highlight`), mobile IME hardening (`autocorrect="off"`, `autocapitalize="off"`, `spellcheck="false"`, `autocomplete="off"`), `window.visualViewport` resize/scroll listener pinning `.accessory-bar` cleanly above the soft keyboard without focus loss, `Mod-s` / `Mod-f` Find bar, multi-tab Open Buffers, and `localStorage` + `WorkspaceInfo.open_buffers` snapshot recovery across WebView process kills.
+  - **`modules/terminalModule.ts` (`TerminalController`):** Owns monochrome `xterm.js`, `FitAddon` resize syncing, touch quick keys, and WebSocket/Tauri PTY bridge.
+  - **`modules/modalsModule.ts` (`ModalsController`):** Owns Brain Swap + Custom Brain builder, Vault Key Status + Gemini Free onboarding + GitHub OAuth Device Flow, `.agent-context/` inspector, and Runtime / Remote SSH / ARM64 PRoot / GGUF / `llama-server` modals.
+  - **`modules/gitModule.ts` (`GitController`):** Owns Two-Mode GitHub / Local repo opening, Recent Repositories, branches, staging diff preview, Recent Commits, AI commit drafting, and push/remote-commit confirmation dialogs.
 
 ---
 

@@ -1,6 +1,6 @@
 # Incode IDE — System Architecture
 
-> **Status:** Core Engine & Desktop/Web Shell Implemented (`26` integration tests) · Mobile Native NDK Spikes Pending  
+> **Status:** Core Engine & Desktop/Web Shell Implemented (`27` integration tests) · Mobile Native NDK Spikes Pending  
 > **Target Platforms:** Android (Primary, ARM64) · iOS (Secondary, Core + Remote SSH Execution) · Desktop / Mobile Web (Bridge Dev Mode)  
 > **Core Principle:** Decouple the swappable AI "brain" from a native Rust + C/C++ engine that owns files, Git state, AST indexing, context memory, and tool execution.
 
@@ -239,7 +239,8 @@ Desktop IDEs fail on phones due to hover-dependent menus, narrow viewports, and 
 
 ## 7. Security, Privacy & Agent Guardrails
 
-- **Credential Isolation:** API keys (Gemini, OpenRouter) and GitHub OAuth tokens / PATs are stored strictly in **Android Keystore** / **iOS Keychain** (via Tauri secure storage plugin), never written to `.agent-context/` or repository files.
+- **Credential Isolation:** API keys (Gemini, OpenRouter) and GitHub OAuth tokens / PATs flow through the Rust `SecretStore` trait (`ConfigVault` on desktop/dev, **Android Keystore** `@TauriPlugin` / **iOS Keychain** on mobile), never written to `.agent-context/` or repository files.
+- **Mobile Loopback Lock:** Localhost HTTP/WS server (`127.0.0.1:4173` in `incode-bridge`) is compile-time gated to desktop/dev builds only; Android and iOS builds communicate exclusively over Tauri 2.0 IPC.
 - **Secret Redaction:** Outbound prompts and `.agent-context/` snapshots pass through a regex/entropy scrubber to block accidental leakage of `.env` keys or tokens to cloud LLMs.
 - **Tiered Tool Approval:**
   - *Auto-Approved (Read-Only):* `read_file`, `list_dir`, `search_text`, `search_ast`, `git_status`, `git_diff`.

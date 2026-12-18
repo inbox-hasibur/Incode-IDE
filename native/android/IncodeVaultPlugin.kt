@@ -1,20 +1,40 @@
 package dev.incode.ide
 
+import android.app.Activity
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+@InvokeArg
+class SecretKeyArgs {
+    lateinit var key: String
+}
+
+@InvokeArg
+class SecretWriteArgs {
+    lateinit var key: String
+    var value: String = ""
+}
+
 /**
- * Hardware-backed Android Keystore AES-256-GCM vault for storing Gemini, OpenRouter,
- * and GitHub credentials isolated from workspace files and plain SharedPreferences.
+ * Tauri 2.0 Mobile `@TauriPlugin` wrapping Android Keystore AES-256-GCM encryption to back
+ * Rust's `SecretStore` (`get`, `set`, `delete`, `status`) on Android without storing plaintext
+ * API keys or GitHub tokens inside workspace files or plain SharedPreferences.
  */
-class IncodeVaultPlugin(private val context: Context) {
+@TauriPlugin
+class IncodeVaultPlugin(private val activity: Activity) : Plugin(activity) {
 
     companion object {
         private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
@@ -22,6 +42,8 @@ class IncodeVaultPlugin(private val context: Context) {
         private const val PREFS_NAME = "incode_encrypted_secrets"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
     }
+
+    private fun prefs() = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private fun getOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
@@ -40,10 +62,20 @@ class IncodeVaultPlugin(private val context: Context) {
         return generator.generateKey()
     }
 
-    fun putSecret(key: String, plaintext: String) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    fun get(key: String): String? {
+        val encoded = prefs().getString(key, null) ?: return null
+        val combined = Base64.decode(encoded, Base64.NO_WRAP)
+        val ivLen = combined[0].toInt() and 0xFF
+        val iv = combined.copyOfRange(1, 1 + ivLen)
+        val ciphertext = combined.copyOfRange(1 + ivLen, combined.size)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+    }
+
+    fun set(key: String, plaintext: String) {
         if (plaintext.isBlank()) {
-            prefs.edit().remove(key).apply()
+            delete(key)
             return
         }
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -55,18 +87,42 @@ class IncodeVaultPlugin(private val context: Context) {
         System.arraycopy(iv, 0, combined, 1, iv.size)
         System.arraycopy(encrypted, 0, combined, 1 + iv.size, encrypted.size)
         val encoded = Base64.encodeToString(combined, Base64.NO_WRAP)
-        prefs.edit().putString(key, encoded).apply()
+        prefs().edit().putString(key, encoded).apply()
     }
 
-    fun getSecret(key: String): String? {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val encoded = prefs.getString(key, null) ?: return null
-        val combined = Base64.decode(encoded, Base64.NO_WRAP)
-        val ivLen = combined[0].toInt() and 0xFF
-        val iv = combined.copyOfRange(1, 1 + ivLen)
-        val ciphertext = combined.copyOfRange(1 + ivLen, combined.size)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
-        return String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+    fun delete(key: String) {
+        prefs().edit().remove(key).apply()
+    }
+
+    @Command
+    fun getSecret(invoke: Invoke) {
+        val args = invoke.parseArgs(SecretKeyArgs::class.java)
+        val ret = JSObject()
+        ret.put("value", get(args.key))
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun setSecret(invoke: Invoke) {
+        val args = invoke.parseArgs(SecretWriteArgs::class.java)
+        set(args.key, args.value)
+        invoke.resolve()
+    }
+
+    @Command
+    fun deleteSecret(invoke: Invoke) {
+        val args = invoke.parseArgs(SecretKeyArgs::class.java)
+        delete(args.key)
+        invoke.resolve()
+    }
+
+    @Command
+    fun secretStatus(invoke: Invoke) {
+        val ret = JSObject()
+        ret.put("gemini_api_key", !get("gemini_api_key").isNullOrBlank())
+        ret.put("openrouter_api_key", !get("openrouter_api_key").isNullOrBlank())
+        ret.put("custom_openai_api_key", !get("custom_openai_api_key").isNullOrBlank())
+        ret.put("github_token", !get("github_token").isNullOrBlank())
+        invoke.resolve(ret)
     }
 }
