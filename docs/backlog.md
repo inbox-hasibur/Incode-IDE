@@ -16,7 +16,7 @@
 | **Milestone 5 — Offline AI (`llama.cpp`) & Vectors** | 2 | 2 | 0 | GGUF manager, GBNF tools, RRF vectors, `native/cpp/` CMake ready |
 | **Milestone 6 — Guardrails & CI/CD** | 4 | 0 | 0 | Approvals, Rollback, Voice, 27 integration tests, GitHub CI |
 | **Milestone 7 — Core Hardening & Security Boundaries** | 7 | 0 | 0 | `russh`, `CancellationToken`, `FTS5`, GitHub 422, Vault, WebView state |
-| **Milestone 8 — Flagship Showcase & Web IDE (Vercel)** | 3 | 0 | 1 | `landing.html`, `webBackend.ts`, `vercel.json` done; live domain pending |
+| **Milestone 8 — Flagship Showcase & Web IDE (Vercel)** | 3 | 1 | 0 | `incodeide.vercel.app` live; `incodebd.com/incode-ide` redirect pending |
 | **Milestone 9 — Desktop Releases (Win/Linux/macOS)** | 1 | 0 | 3 | Multi-OS `release.yml` ready; code signing, updater & `v1.0.0` planned |
 | **Milestone 10 — Android Release (APK + Play API 36)** | 0 | 0 | 4 | SDK/NDK spikes, native Kotlin/C++ wiring, dual-track & Play Console |
 | **Milestone 11 — iOS Release & App Store Launch** | 0 | 0 | 4 | macOS Xcode init, Swift Keychain, Metal GGUF, `russh`, TestFlight |
@@ -190,8 +190,8 @@
   - Built Antigravity-monochrome showcase (`landing.html`, `landing.ts`, `landing.css`) featuring interactive UI/architecture tabs, OS auto-detection highlighting `Windows` / `macOS` / `Linux` / `Android` / `iOS`, live `releases/latest` asset links, and transparent track comparisons.
 - [x] **INC-803** (`P0`, `repo`) **Multi-Page Vite & Vercel Subpath Deployment (`vercel.json`)**
   - Configured multi-page Vite builds (`dist/index.html` + `dist/landing.html` so Tauri still boots straight into the IDE) alongside Vercel rewrites supporting `/`, `/ide`, `/download`, and `incodebd.com/incode-ide` subpath routing.
-- [ ] **INC-804** (`P1`, `ops`) **Vercel Live Domain & `incodebd.com/incode-ide` Verification**
-  - Connect repository to Vercel (`incode-ide.vercel.app`), configure `incodebd.com/incode-ide` redirect/reverse proxy, and verify live Chrome, Safari, and mobile Chrome rendering + GitHub Direct CORS flows.
+- [~] **INC-804** (`P1`, `ops`) **Vercel Live Domain & `incodebd.com/incode-ide` Verification**
+  - Deployed live at `https://incodeide.vercel.app`; `incodebd.com/incode-ide` redirect/reverse-proxy and root landing route check remain.
 
 ---
 

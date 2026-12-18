@@ -4,17 +4,22 @@ import { TerminalConnection, api, showcaseBasePrefix } from "../api";
 
 export const TERMINAL_PANE_HTML = `
   <section id="pane-terminal" class="tab-pane">
-    <div class="row" style="padding: 6px 10px; background: var(--surface); border-bottom: 1px solid var(--border); overflow-x: auto;">
-      <button id="connect-term-btn" class="btn small primary">Connect PTY</button>
-      <button class="key-btn" data-term="ls&#13;">ls</button>
-      <button class="key-btn" data-term="git status&#13;">git status</button>
-      <button class="key-btn" data-term="&#x03;">Ctrl+C</button>
-      <button class="key-btn" data-term="&#x09;">Tab</button>
-      <button id="runtime-info-btn" class="btn small">PRoot &amp; GGUF</button>
+    <div class="term-tabs">
+      <div class="row" style="gap:6px;">
+        <span class="term-tab-label">Terminal</span>
+        <button class="key-btn" data-term="ls&#13;">ls</button>
+        <button class="key-btn" data-term="git status&#13;">git status</button>
+        <button class="key-btn" data-term="&#x03;">Ctrl+C</button>
+        <button class="key-btn" data-term="&#x09;">Tab</button>
+      </div>
+      <div class="row" style="gap:4px;">
+        <button id="connect-term-btn" class="btn small">Connect PTY</button>
+        <button id="runtime-info-btn" class="btn small">Runtime</button>
+      </div>
     </div>
-    <div id="web-term-notice" class="card" style="display:none; margin:12px;">
+    <div id="web-term-notice" class="card" style="display:none; margin:10px 12px;">
       <h3>Browser Web Mode — Terminal Notice</h3>
-      <div style="font-size:12.5px; color:var(--muted); line-height:1.5; margin-bottom:10px;">
+      <div style="font-size:12px; color:var(--muted); line-height:1.5; margin-bottom:8px;">
         Native PTY shells, local <code>libgit2</code> clones, Android <code>PRoot</code> compilers, and on-device <code>llama.cpp</code> execution require the Desktop or Android Incode IDE app.
       </div>
       <a id="web-term-dl-link" href="/#downloads" class="btn small primary" style="display:inline-block; text-decoration:none;">Download Native App</a>
@@ -58,12 +63,12 @@ export class TerminalController {
     if (!host) return;
     this.terminal = new Terminal({
       cursorBlink: true,
-      fontSize: 13,
+      fontSize: 12.5,
       theme: {
-        background: "#141416",
-        foreground: "#f4f4f5",
+        background: "#181818",
+        foreground: "#e4e4e7",
         cursor: "#ffffff",
-        selectionBackground: "#2d2d34",
+        selectionBackground: "#333338",
       },
     });
     this.fitAddon = new FitAddon();

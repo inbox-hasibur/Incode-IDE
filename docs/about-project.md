@@ -88,7 +88,7 @@ Think of Incode IDE like a smart workshop divided into two parts:
 
 Incode IDE ships cleanly across browser, desktop, and mobile with honest OS capability boundaries:
 
-1. **Free Browser Web IDE & Showcase ([incode-ide.vercel.app](https://incode-ide.vercel.app) / `incodebd.com/incode-ide`):**
+1. **Free Browser Web IDE & Showcase ([incodeide.vercel.app](https://incodeide.vercel.app) / `incodebd.com/incode-ide`):**
    - Zero-install `vscode.dev`-style web workspace powered purely by browser APIs (`WebBackend`): **Direct GitHub RAM Mode** (`api.github.com` + `localStorage` PAT), Chrome/Edge local folders via File System Access (`showDirectoryPicker()`), and direct **Gemini Free** / **OpenRouter** CORS tool loops.
 2. **Desktop Installers (Windows `.msi`/`.exe`, macOS `.dmg`, Linux `.AppImage`/`.deb`):**
    - Full Tauri 2.0 + Rust/C native experience with local `libgit2`, real `portable-pty` shells, `llama.cpp` GGUF inference, and pure-Rust `russh` remote SSH builds—packaged automatically via `.github/workflows/release.yml`.

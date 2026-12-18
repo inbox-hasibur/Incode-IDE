@@ -14,19 +14,19 @@ import { AstSymbol, WorkspaceInfo, api, escapeHtml } from "../api";
 
 export const CODE_PANE_HTML = `
   <section id="pane-code" class="tab-pane">
+    <div id="editor-tabs" class="editor-tabs" style="display:none;"></div>
     <div class="editor-header">
-      <span id="editor-file-label">No file open</span>
-      <div class="row">
-        <select id="symbol-jump" style="width: 140px; padding: 4px 6px; font-size: 12px;"><option value="">Symbols...</option></select>
-        <button id="find-toggle-btn" class="btn small">Find</button>
-        <button id="revert-file-btn" class="btn small">Revert</button>
-        <button id="save-file-btn" class="btn small primary">Save</button>
+      <span id="editor-file-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">No file open</span>
+      <div class="row" style="gap:4px;flex-shrink:0;">
+        <select id="symbol-jump" style="width:128px;padding:2px 6px;font-size:11.5px;height:22px;"><option value="">Symbols...</option></select>
+        <button id="find-toggle-btn" class="btn small" style="padding:2px 7px;font-size:11px;">Find</button>
+        <button id="revert-file-btn" class="btn small" style="padding:2px 7px;font-size:11px;">Revert</button>
+        <button id="save-file-btn" class="btn small primary" style="padding:2px 8px;font-size:11px;">Save</button>
       </div>
     </div>
-    <div id="editor-tabs" class="editor-tabs" style="display:none;"></div>
     <div id="editor-find-bar" class="find-bar">
-      <input id="find-input" placeholder="Find in file..." style="padding:5px 8px; font-size:12px;" />
-      <span id="find-count" style="font-size:11px; color:var(--muted); white-space:nowrap;">0/0</span>
+      <input id="find-input" placeholder="Find in file..." style="padding:4px 8px;font-size:12px;" />
+      <span id="find-count" style="font-size:11px;color:var(--muted);white-space:nowrap;">0/0</span>
       <button id="find-prev-btn" class="btn small">Prev</button>
       <button id="find-next-btn" class="btn small">Next</button>
       <button id="find-close-btn" class="btn small">x</button>
@@ -102,19 +102,19 @@ export class EditorController {
 
     const monochromeTheme = EditorView.theme(
       {
-        "&": { backgroundColor: "#141416", color: "#e4e4e7" },
+        "&": { backgroundColor: "#1e1e1e", color: "#e4e4e7" },
         ".cm-content": { caretColor: "#ffffff" },
         ".cm-cursor, .cm-dropCursor": { borderLeftColor: "#ffffff" },
         "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
-          backgroundColor: "#2d2d34",
+          backgroundColor: "#333338",
         },
-        ".cm-activeLine": { backgroundColor: "#1c1c20" },
+        ".cm-activeLine": { backgroundColor: "#252529" },
         ".cm-gutters": {
-          backgroundColor: "#141416",
-          color: "#52525b",
-          borderRight: "1px solid #242428",
+          backgroundColor: "#1e1e1e",
+          color: "#5c5c66",
+          borderRight: "1px solid #2a2a2d",
         },
-        ".cm-activeLineGutter": { backgroundColor: "#1c1c20", color: "#e4e4e7" },
+        ".cm-activeLineGutter": { backgroundColor: "#252529", color: "#e4e4e7" },
       },
       { dark: true }
     );

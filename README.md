@@ -17,8 +17,8 @@
 Incode IDE decouples swappable AI "brains" from a fast **Rust + C/C++** core engine wrapped in a monochromatic, touch-first **Tauri 2.0 Mobile + CodeMirror 6** shell.  
 Switch between **Google Gemini Free API**, **OpenRouter**, **local CLI agents**, or **offline `llama.cpp`** mid-task without losing project context—and toggle any repo between **Zero-Storage Direct GitHub Mode** and **Local `libgit2` Clone Mode**.
 
-[![Web IDE](https://img.shields.io/badge/Launch-Web%20IDE-F4F4F5?style=for-the-badge&labelColor=09090B)](https://incode-ide.vercel.app/ide)
-[![Download Hub](https://img.shields.io/badge/Download-Flagship%20Page-18181B?style=for-the-badge&labelColor=09090B)](https://incode-ide.vercel.app)
+[![Web IDE](https://img.shields.io/badge/Launch-Web%20IDE-F4F4F5?style=for-the-badge&labelColor=09090B)](https://incodeide.vercel.app/ide)
+[![Download Hub](https://img.shields.io/badge/Download-Flagship%20Page-18181B?style=for-the-badge&labelColor=09090B)](https://incodeide.vercel.app)
 [![Architecture](https://img.shields.io/badge/Read-System%20Architecture-27272A?style=for-the-badge&labelColor=09090B)](docs/architecture.md)
 [![Codebase Map](https://img.shields.io/badge/Explore-Codebase%20Map-27272A?style=for-the-badge&labelColor=09090B)](docs/codebase-map.md)
 [![Roadmap](https://img.shields.io/badge/View-Engineering%20Backlog-18181B?style=for-the-badge&labelColor=09090B)](docs/backlog.md)
@@ -73,7 +73,7 @@ Switch between **Google Gemini Free API**, **OpenRouter**, **local CLI agents**,
 ## Current Status & Roadmap
 
 - **Verified on Host (`x86_64`):** All 6 Rust + C core crates compile and pass 27 integration tests (`incode-core`, `incode-index`, `incode-git`, `incode-providers`, `incode-runtime`, `incode-bridge`), `cargo check -p incode-tauri` passes, and the multi-page `ui/` TypeScript + Vite bundle builds cleanly (`index.html` for Tauri/Web IDE with pure-browser `WebBackend`, plus `landing.html` flagship showcase & OS-aware download hub ready for Vercel via `vercel.json`).
-- **CI, Releases & Web IDE:** GitHub Actions CI (`.github/workflows/ci.yml`) validates UI builds, Rust/C tests, Tauri checks, and Android NDK `arm64-v8a` compilation, while `.github/workflows/release.yml` builds tag-triggered Windows, macOS, Linux, and Android installers straight into GitHub Releases (feeding [incode-ide.vercel.app](https://incode-ide.vercel.app)). Native Android SDK/NDK verification (`SPIKE-01/02/03`), store signing, and iOS Xcode builds remain cleanly tracked in [docs/backlog.md](docs/backlog.md) (`Milestone 7–11`).
+- **CI, Releases & Web IDE:** GitHub Actions CI (`.github/workflows/ci.yml`) validates UI builds, Rust/C tests, Tauri checks, and Android NDK `arm64-v8a` compilation, while `.github/workflows/release.yml` builds tag-triggered Windows, macOS, Linux, and Android installers straight into GitHub Releases (feeding [incodeide.vercel.app](https://incodeide.vercel.app)). Native Android SDK/NDK verification (`SPIKE-01/02/03`), store signing, and iOS Xcode builds remain cleanly tracked in [docs/backlog.md](docs/backlog.md) (`Milestone 7–11`).
 
 ---
 
