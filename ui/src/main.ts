@@ -30,6 +30,10 @@ const IC = {
   mic: `<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`,
   send: `<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>`,
   stop: `<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>`,
+  gitBranch: `<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="18" r="2.2"/><circle cx="6" cy="18" r="2.2"/><path d="M6 8.2v7.6M18 15.8v-3a4 4 0 0 0-4-4H6"/></svg>`,
+  err: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/></svg>`,
+  warn: `<svg viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`,
   chevR: `<svg class="tree-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg>`,
   chevD: `<svg class="tree-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>`,
   fIco: `<svg class="tree-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>`,
@@ -131,18 +135,18 @@ class IncodeApp {
               <button id="menu-file" class="menu-btn">File</button>
               <button id="menu-git" class="menu-btn">Git</button>
               <button id="menu-term" class="menu-btn">Terminal</button>
-              <button id="menu-keys" class="menu-btn">Keys</button>
+              <a id="menu-help" class="menu-btn" href="${showcaseBasePrefix()}/landing.html" title="Showcase &amp; Downloads">Help</a>
             </div>
           </div>
           <div class="titlebar-center">
-            <button id="mode-pill" class="repo-search-bar" title="Open Repository or Switch Git Mode">Open Repo</button>
+            <button id="mode-pill" class="repo-search-bar" title="Open Repository or Switch Git Mode">${IC.search.replace("<svg ", '<svg style="width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2;flex-shrink:0;" ')}<span id="mode-pill-text">Open Repo...</span></button>
           </div>
           <div class="pill-row">
             <button id="web-mode-pill" class="pill" style="display:none;" title="Browser Web Mode · Showcase &amp; Downloads">Web Mode</button>
-            <button id="settings-pill" class="pill">Keys</button>
-            <button id="toggle-explorer-btn" class="icon-btn active" title="Toggle Explorer (Ctrl+B)">${IC.sideL}</button>
-            <button id="term-toggle-btn" class="icon-btn active" title="Toggle Terminal (Ctrl+J)">${IC.sideB}</button>
-            <button id="toggle-agent-btn" class="icon-btn active" title="Toggle Agent Sidebar">${IC.sideR}</button>
+            <button id="settings-pill" class="pill mobile-only">Keys</button>
+            <button id="toggle-explorer-btn" class="icon-btn active desktop-only" title="Toggle Explorer (Ctrl+B)">${IC.sideL}</button>
+            <button id="term-toggle-btn" class="icon-btn active desktop-only" title="Toggle Terminal (Ctrl+J)">${IC.sideB}</button>
+            <button id="toggle-agent-btn" class="icon-btn active desktop-only" title="Toggle Agent Sidebar">${IC.sideR}</button>
           </div>
         </header>
         <main class="main-area">
@@ -170,14 +174,21 @@ class IncodeApp {
             </div>
             <div class="explorer-search"><input id="file-filter" placeholder="Search files or AST..." /></div>
             <div id="files-list" class="scroll-col explorer-list"></div>
-            <div id="explorer-outline" class="explorer-outline">
+            <div id="explorer-outline" class="explorer-section">
               <div id="outline-head" class="outline-head"><span>Outline</span><span id="outline-count">0</span></div>
               <div id="outline-body" class="outline-body"><div style="padding:4px 12px;font-size:11.5px;color:var(--subtle);">No symbols in active file.</div></div>
             </div>
+            <div id="explorer-timeline" class="explorer-section collapsed">
+              <div id="timeline-head" class="outline-head"><span>Timeline</span><span id="timeline-count">0</span></div>
+              <div id="timeline-body" class="outline-body"><div style="padding:4px 12px;font-size:11.5px;color:var(--subtle);">No commits loaded.</div></div>
+            </div>
           </section>
+          <div id="split-explorer" class="splitter splitter-v" title="Resize Explorer"></div>
           ${CODE_PANE_HTML}
           ${GIT_PANE_HTML}
+          <div id="split-term" class="splitter splitter-h" title="Resize Terminal"></div>
           ${TERMINAL_PANE_HTML}
+          <div id="split-agent" class="splitter splitter-v" title="Resize Agent Sidebar"></div>
           <section id="pane-agent" class="tab-pane active">
             <div class="pane-head">
               <span class="pane-title">Agent</span>
@@ -198,7 +209,7 @@ class IncodeApp {
               </div>
             </div>
             <div class="composer-wrap">
-              <div class="quick-chips">
+              <div id="slash-popover" class="quick-chips">
                 <button class="pill" data-chip="Explain this project's architecture using the indexed AST symbols.">/arch</button>
                 <button class="pill" data-chip="Review uncommitted changes and summarize risks.">/diff</button>
                 <button class="pill" data-chip="Find bugs or missing edge cases in the active file.">/review</button>
@@ -208,7 +219,10 @@ class IncodeApp {
               <div class="composer-card">
                 <textarea id="prompt-input" rows="2" placeholder="Ask anything, / for actions..."></textarea>
                 <div class="composer-bar">
-                  <div class="composer-left"><button id="brain-pill" class="brain-chip" title="Swap AI Brain">Gemini 2.5 Flash</button></div>
+                  <div class="composer-left">
+                    <button id="slash-toggle-btn" class="icon-btn" title="Quick Actions (/arch, /diff, /fix)" style="width:22px;height:22px;">${IC.plus}</button>
+                    <button id="brain-pill" class="brain-chip" title="Swap AI Brain">Gemini 2.5 Flash</button>
+                  </div>
                   <div class="composer-right">
                     <select id="policy-select" class="policy-chip" title="Approval Policy">
                       <option value="auto_apply_edits">Auto</option>
@@ -225,7 +239,11 @@ class IncodeApp {
           </section>
         </main>
         <footer class="statusbar">
-          <div class="status-group"><span id="status-ws">No Repo</span><span id="ctx-pill" title="Context usage">0% ctx</span></div>
+          <div class="status-group">
+            <span class="status-item">${IC.gitBranch}<span id="status-ws">No Repo</span></span>
+            <span class="status-item" title="Errors / Warnings">${IC.err}<span>0</span>${IC.warn}<span>0</span></span>
+            <span id="ctx-pill" title="Context usage">0% ctx</span>
+          </div>
           <div class="status-group"><span id="status-runtime">Bridge</span><span>Incode IDE</span></div>
         </footer>
         <nav class="bottom-nav">
@@ -277,7 +295,12 @@ class IncodeApp {
     document.getElementById("menu-file")!.onclick = () => void this.createNewFileFlow();
     document.getElementById("menu-git")!.onclick = () => this.switchTab("git");
     document.getElementById("menu-term")!.onclick = () => toggleTerm();
-    document.getElementById("menu-keys")!.onclick = () => void this.modals.openKeysModal();
+    document.getElementById("slash-toggle-btn")!.onclick = () => document.getElementById("slash-popover")?.classList.toggle("open");
+    document.getElementById("timeline-head")!.onclick = () => {
+      document.getElementById("explorer-timeline")?.classList.toggle("collapsed");
+      void this.refreshTimeline();
+    };
+    this.initSplitters();
     document.getElementById("brain-pill")!.onclick = () => this.modals.openBrainModal();
     document.getElementById("settings-pill")!.onclick = () => void this.modals.openKeysModal();
     document.getElementById("mode-pill")!.onclick = () => this.switchTab("git");
@@ -292,7 +315,12 @@ class IncodeApp {
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void this.submitPrompt(); }
     });
     document.querySelectorAll<HTMLButtonElement>("[data-chip]").forEach((chip) => {
-      chip.onclick = () => { const box = document.getElementById("prompt-input") as HTMLTextAreaElement; box.value = chip.dataset.chip ?? ""; box.focus(); };
+      chip.onclick = () => {
+        const box = document.getElementById("prompt-input") as HTMLTextAreaElement;
+        box.value = chip.dataset.chip ?? "";
+        box.focus();
+        document.getElementById("slash-popover")?.classList.remove("open");
+      };
     });
     document.getElementById("clear-chat-btn")!.onclick = async () => {
       if (!confirm("Clear current chat history? (.agent-context/architecture.md is preserved)")) return;
@@ -382,17 +410,77 @@ class IncodeApp {
     else if (tab === "git") void this.git.refreshGit();
   }
 
+  private initSplitters() {
+    const applySaved = (key: string, cssVar: string) => {
+      const val = localStorage.getItem(key);
+      if (val) document.documentElement.style.setProperty(cssVar, val);
+    };
+    applySaved("incode.layout.explorerW", "--explorer-w");
+    applySaved("incode.layout.agentW", "--agent-w");
+    applySaved("incode.layout.termH", "--term-h");
+
+    const bindDrag = (id: string, key: string, cssVar: string, axis: "x" | "y", invert: boolean, min: number, max: number) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener("pointerdown", (startEv) => {
+        startEv.preventDefault();
+        el.classList.add("dragging");
+        const startPos = axis === "x" ? startEv.clientX : startEv.clientY;
+        const prop = getComputedStyle(document.documentElement).getPropertyValue(cssVar);
+        const startSize = parseFloat(prop) || (axis === "x" ? 260 : 210);
+        const onMove = (ev: PointerEvent) => {
+          const delta = (axis === "x" ? ev.clientX : ev.clientY) - startPos;
+          const next = Math.min(max, Math.max(min, Math.round(startSize + (invert ? -delta : delta))));
+          document.documentElement.style.setProperty(cssVar, `${next}px`);
+          localStorage.setItem(key, `${next}px`);
+          if (axis === "y") this.terminal.syncFit(true);
+        };
+        const onUp = () => {
+          el.classList.remove("dragging");
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      });
+    };
+    bindDrag("split-explorer", "incode.layout.explorerW", "--explorer-w", "x", false, 180, 440);
+    bindDrag("split-agent", "incode.layout.agentW", "--agent-w", "x", true, 260, 540);
+    bindDrag("split-term", "incode.layout.termH", "--term-h", "y", true, 110, 460);
+  }
+
+  private async refreshTimeline() {
+    const body = document.getElementById("timeline-body");
+    const count = document.getElementById("timeline-count");
+    if (!body || !count || !this.workspace) return;
+    try {
+      const { commits } = await api.gitCommits();
+      count.textContent = String(commits.length);
+      if (!commits.length) { body.innerHTML = `<div style="padding:4px 12px;font-size:11.5px;color:var(--subtle);">No commits loaded.</div>`; return; }
+      body.innerHTML = "";
+      for (const c of commits.slice(0, 12)) {
+        const row = document.createElement("div"); row.className = "tree-row"; row.style.paddingLeft = "12px";
+        row.innerHTML = `<span class="tree-main" title="${escapeHtml(c.message)}"><span style="color:var(--subtle);font-size:10.5px;">${escapeHtml(c.short_sha)}</span> <span>${escapeHtml(c.message)}</span></span>`;
+        body.appendChild(row);
+      }
+    } catch { /* ignore */ }
+  }
+
   private async refreshAll() {
     const [{ workspace }, brainsResp] = await Promise.all([api.getWorkspace(), api.listBrains()]);
     this.workspace = workspace; this.brains = brainsResp.profiles; this.activeBrainId = brainsResp.active_brain_id;
     this.updateHeaderPills(); await this.git.refreshRecentRepos();
-    if (workspace) await Promise.all([this.refreshFiles(), this.git.refreshGit(), this.restoreHistory(), this.editor.restoreForWorkspace(workspace)]);
+    if (workspace) {
+      await Promise.all([this.refreshFiles(), this.git.refreshGit(), this.refreshTimeline(), this.restoreHistory(), this.editor.restoreForWorkspace(workspace)]);
+    } else {
+      await this.renderFilesOrSymbols();
+    }
   }
 
   private updateHeaderPills() {
     const title = document.getElementById("ws-title")!;
     const expTitle = document.getElementById("explorer-title");
-    const modePill = document.getElementById("mode-pill")!;
+    const modePillText = document.getElementById("mode-pill-text")!;
     const statusWs = document.getElementById("status-ws")!;
     const upgradeBtn = document.getElementById("upgrade-local-btn")!;
     if (this.workspace) {
@@ -400,14 +488,14 @@ class IncodeApp {
       if (expTitle) expTitle.textContent = this.workspace.name;
       const isDirect = this.workspace.mode === "direct_git_hub";
       const label = isDirect ? (this.workspace.tree_truncated ? "GitHub Direct (Truncated)" : "GitHub Direct") : "Local";
-      modePill.textContent = `${this.workspace.name} · ${label}`;
+      modePillText.textContent = `${this.workspace.name} · ${label}`;
       statusWs.textContent = `${this.workspace.name} · ${label}`;
       upgradeBtn.style.display = isDirect ? "block" : "none";
       (document.getElementById("policy-select") as HTMLSelectElement).value = this.workspace.approval_policy;
     } else {
       title.textContent = "Incode IDE";
       if (expTitle) expTitle.textContent = "Explorer";
-      modePill.textContent = "Open Repo...";
+      modePillText.textContent = "Open Repo...";
       statusWs.textContent = "No Repo";
       upgradeBtn.style.display = "none";
     }

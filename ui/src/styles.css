@@ -16,6 +16,9 @@
   --subtle: #6e6e77;
   --accent: #f4f4f5;
   --accent-fg: #111113;
+  --explorer-w: 252px;
+  --agent-w: 368px;
+  --term-h: 210px;
   font-family: Inter, "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
@@ -541,11 +544,11 @@ textarea:focus {
   line-height: 1.45;
 }
 
-.explorer-outline {
+.explorer-section {
   border-top: 1px solid var(--border);
   background: var(--bg-chrome);
   flex-shrink: 0;
-  max-height: 185px;
+  max-height: 160px;
   display: flex;
   flex-direction: column;
 }
@@ -554,7 +557,7 @@ textarea:focus {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 28px;
+  height: 24px;
   padding: 0 10px;
   font-size: 10.5px;
   font-weight: 600;
@@ -575,7 +578,12 @@ textarea:focus {
   padding: 2px 0 6px;
 }
 
-.explorer-outline.collapsed .outline-body {
+.explorer-section.collapsed .outline-body {
+  display: none;
+}
+
+/* Hide dead Editor header bar when Welcome Canvas is active */
+#pane-code:not(.has-file) .editor-header {
   display: none;
 }
 
@@ -965,32 +973,79 @@ textarea:focus {
   white-space: pre;
 }
 
-/* Antigravity Signature Unified Composer Card */
+/* Antigravity Signature Unified Composer Card + Popover */
 .composer-wrap {
-  padding: 8px 12px 10px;
+  position: relative;
+  padding: 8px 12px 12px;
   background: var(--bg-chrome);
   flex-shrink: 0;
 }
 
 .quick-chips {
+  display: none;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: #202023;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+.quick-chips.open {
   display: flex;
-  gap: 4px;
-  margin-bottom: 6px;
-  overflow-x: auto;
 }
 
 .quick-chips .pill {
-  font-size: 11px;
-  padding: 2px 7px;
-  border-radius: 5px;
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 6px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.02);
-  color: var(--subtle);
+  background: #18181a;
+  color: var(--text-soft);
 }
 
 .quick-chips .pill:hover {
-  color: var(--text);
-  background: var(--hover);
+  color: #ffffff;
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+}
+
+/* Desktop Draggable Splitters */
+.splitter {
+  display: none;
+  position: relative;
+  z-index: 15;
+  background: transparent;
+  transition: background 0.12s ease;
+}
+
+.splitter:hover,
+.splitter.dragging {
+  background: rgba(244, 244, 245, 0.25);
+}
+
+.splitter-v {
+  cursor: col-resize;
+  width: 5px;
+  margin-left: -2px;
+  margin-right: -3px;
+}
+
+.splitter-h {
+  cursor: row-resize;
+  height: 5px;
+  margin-top: -2px;
+  margin-bottom: -3px;
+}
+
+.desktop-only {
+  display: none;
+}
+
+.mobile-only {
+  display: inline-flex;
 }
 
 .composer-card {
@@ -1281,7 +1336,21 @@ textarea:focus {
 .status-group {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+}
+
+.status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.status-item svg {
+  width: 12px;
+  height: 12px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.75;
 }
 
 /* Modal */
@@ -1332,7 +1401,7 @@ textarea:focus {
   }
 }
 
-/* True Antigravity 5-Zone Desktop Layout (Rail + Explorer + Editor/Term + Agent) */
+/* True Antigravity 5-Zone Resizable Desktop Layout (Rail + Explorer + Editor/Term + Agent) */
 @media (min-width: 960px) {
   .menu-strip,
   .titlebar-center,
@@ -1341,15 +1410,20 @@ textarea:focus {
     display: flex;
   }
 
+  .desktop-only {
+    display: inline-flex;
+  }
+
+  .mobile-only,
   .bottom-nav,
   .accessory-bar {
-    display: none;
+    display: none !important;
   }
 
   .main-area {
     display: grid;
-    grid-template-columns: 46px 250px minmax(0, 1fr) 368px;
-    grid-template-rows: minmax(0, 1fr) 215px;
+    grid-template-columns: 46px var(--explorer-w) minmax(0, 1fr) var(--agent-w);
+    grid-template-rows: minmax(0, 1fr) var(--term-h);
   }
 
   .activity-bar {
@@ -1388,17 +1462,41 @@ textarea:focus {
     border-left: 1px solid var(--border);
   }
 
-  .shell.explorer-collapsed .main-area {
-    grid-template-columns: 46px 0px minmax(0, 1fr) 368px;
+  .splitter {
+    display: block;
   }
-  .shell.explorer-collapsed #pane-files {
+
+  #split-explorer {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    justify-self: end;
+  }
+
+  #split-agent {
+    grid-column: 4;
+    grid-row: 1 / 3;
+    justify-self: start;
+  }
+
+  #split-term {
+    grid-column: 3;
+    grid-row: 2;
+    align-self: start;
+  }
+
+  .shell.explorer-collapsed .main-area {
+    grid-template-columns: 46px 0px minmax(0, 1fr) var(--agent-w);
+  }
+  .shell.explorer-collapsed #pane-files,
+  .shell.explorer-collapsed #split-explorer {
     display: none !important;
   }
 
   .shell.agent-collapsed .main-area {
-    grid-template-columns: 46px 250px minmax(0, 1fr) 0px;
+    grid-template-columns: 46px var(--explorer-w) minmax(0, 1fr) 0px;
   }
-  .shell.agent-collapsed #pane-agent {
+  .shell.agent-collapsed #pane-agent,
+  .shell.agent-collapsed #split-agent {
     display: none !important;
   }
 
@@ -1409,7 +1507,8 @@ textarea:focus {
   .shell.term-collapsed .main-area {
     grid-template-rows: minmax(0, 1fr) 0px;
   }
-  .shell.term-collapsed #pane-terminal {
+  .shell.term-collapsed #pane-terminal,
+  .shell.term-collapsed #split-term {
     display: none !important;
   }
 }

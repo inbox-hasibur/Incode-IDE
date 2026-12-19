@@ -10,11 +10,15 @@ export const TERMINAL_PANE_HTML = `
         <button class="term-tab-btn" data-termtab="output">Output</button>
         <button class="term-tab-btn" data-termtab="diff">Git Diff</button>
       </div>
-      <div class="row" style="gap:4px;">
-        <button id="term-connect-group" class="btn small" style="padding:2px 8px;font-size:11px;">Attach PTY</button>
-        <button id="term-clear-btn" class="btn small" style="padding:2px 7px;font-size:11px;" title="Clear Console">Clear</button>
-        <button id="runtime-info-btn" class="btn small" style="padding:2px 8px;font-size:11px;">Runtime</button>
-        <button id="term-close-btn" class="icon-btn" title="Hide Panel" style="width:22px;height:22px;">
+      <div class="row" style="gap:2px;">
+        <button id="term-connect-group" class="pill" style="font-size:11px;padding:2px 7px;">Attach PTY</button>
+        <button id="term-clear-btn" class="icon-btn" title="Clear Console" style="width:22px;height:22px;">
+          <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+        </button>
+        <button id="runtime-info-btn" class="icon-btn" title="Runtime, SSH &amp; GGUF" style="width:22px;height:22px;">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3"/></svg>
+        </button>
+        <button id="term-close-btn" class="icon-btn" title="Hide Panel (Ctrl+J)" style="width:22px;height:22px;">
           <svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>
@@ -22,15 +26,11 @@ export const TERMINAL_PANE_HTML = `
 
     <div id="term-view-shell" class="term-panel-view active">
       <div id="web-shell-wrap" class="term-panel-view" style="display:none;">
-        <div class="web-shell-banner">
-          <span>Browser console active &middot; Native OS PTY &amp; compilers require Desktop/Android app.</span>
-          <a id="web-term-dl-link" href="/landing.html#downloads" class="btn small">Download App</a>
-        </div>
         <div class="web-shell">
           <div id="web-shell-out" class="web-shell-out"></div>
           <div class="web-shell-prompt">
             <span>incode-web $</span>
-            <input id="web-shell-input" placeholder="Type help, ls, cat README.md, status, diff, git log, clear..." autocomplete="off" spellcheck="false" />
+            <input id="web-shell-input" placeholder="help | ls | cat README.md | status | diff | git log | clear" autocomplete="off" spellcheck="false" />
           </div>
         </div>
       </div>
@@ -66,6 +66,8 @@ export class TerminalController {
   private webMode = false;
   private activePanel: "shell" | "output" | "diff" = "shell";
   private callbacks: TerminalCallbacks | null = null;
+  private history: string[] = [];
+  private historyIdx = -1;
 
   bindControls(callbacks: TerminalCallbacks) {
     this.callbacks = callbacks;
@@ -75,11 +77,8 @@ export class TerminalController {
     });
 
     document.getElementById("term-connect-group")!.onclick = () => {
-      if (this.webMode) {
-        location.href = `${showcaseBasePrefix()}/landing.html#downloads`;
-      } else {
-        void this.connect();
-      }
+      if (this.webMode) location.href = `${showcaseBasePrefix()}/landing.html#downloads`;
+      else void this.connect();
     };
     document.getElementById("term-clear-btn")!.onclick = () => this.clearActive();
     document.getElementById("runtime-info-btn")!.onclick = () => callbacks.onOpenRuntimeModal();
@@ -91,7 +90,26 @@ export class TerminalController {
         e.preventDefault();
         const cmd = webInput.value.trim();
         webInput.value = "";
+        if (cmd) {
+          this.history.unshift(cmd);
+          this.historyIdx = -1;
+        }
         void this.runWebCommand(cmd);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (this.historyIdx + 1 < this.history.length) {
+          this.historyIdx++;
+          webInput.value = this.history[this.historyIdx];
+        }
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (this.historyIdx > 0) {
+          this.historyIdx--;
+          webInput.value = this.history[this.historyIdx];
+        } else {
+          this.historyIdx = -1;
+          webInput.value = "";
+        }
       }
     });
   }
@@ -100,7 +118,6 @@ export class TerminalController {
     this.webMode = true;
     const webWrap = document.getElementById("web-shell-wrap");
     const nativeWrap = document.getElementById("native-pty-wrap");
-    const dlLink = document.getElementById("web-term-dl-link") as HTMLAnchorElement | null;
     const connectBtn = document.getElementById("term-connect-group") as HTMLButtonElement | null;
 
     if (nativeWrap) {
@@ -111,15 +128,15 @@ export class TerminalController {
       webWrap.style.display = "flex";
       webWrap.classList.add("active");
     }
-    if (dlLink) dlLink.href = `${showcaseBasePrefix()}/landing.html#downloads`;
     if (connectBtn) {
-      connectBtn.textContent = "Get Desktop/APK";
-      connectBtn.title = "Native OS PTY shells require the Desktop or Android app";
+      connectBtn.textContent = "Get App";
+      connectBtn.title = "Native OS PTY & compilers require the Desktop or Android app";
     }
 
     const out = document.getElementById("web-shell-out");
     if (out && !out.textContent?.trim()) {
-      this.appendWebLine("Incode Web Console v0.1 — type 'help' for commands (ls, cat, open, status, diff, git log, clear).");
+      this.appendWebLine("Incode Web Console · browser sandbox (native PTY available in Desktop/Android app)");
+      this.appendWebLine("Type 'help' for commands: ls, cat, open, status, diff, git log, clear.");
     }
   }
 
@@ -231,9 +248,7 @@ export class TerminalController {
         const out = document.getElementById("web-shell-out");
         if (out) out.textContent = "";
       } else if (cmd === "help") {
-        this.appendWebLine(
-          "Commands: help, ls, cat <path>, open <path>, status, diff, git log, pwd, date, whoami, clear"
-        );
+        this.appendWebLine("help | ls | cat <path> | open <path> | status | diff | git log | pwd | date | whoami | clear");
       } else if (cmd === "pwd") {
         const { workspace } = await api.getWorkspace();
         this.appendWebLine(workspace ? `/${workspace.name}` : "/");
@@ -243,40 +258,24 @@ export class TerminalController {
         this.appendWebLine(new Date().toString());
       } else if (cmd === "ls") {
         const { files } = await api.listFiles();
-        if (!files.length) this.appendWebLine("(no files — open a repo in Git or click Open Folder)");
-        else this.appendWebLine(files.slice(0, 60).map((f) => f.path).join("  "));
+        this.appendWebLine(files.length ? files.slice(0, 60).map((f) => f.path).join("  ") : "(no files open — open a repo or local folder)");
       } else if (cmd === "cat") {
         if (!arg) return this.appendWebLine("Usage: cat <relative-path>");
-        const res = await api.readFile(arg);
-        this.appendWebLine(res.content.slice(0, 4000));
+        this.appendWebLine((await api.readFile(arg)).content.slice(0, 4000));
       } else if (cmd === "open") {
         if (!arg) return this.appendWebLine("Usage: open <relative-path>");
         await this.callbacks?.onOpenFile?.(arg);
         this.appendWebLine(`Opened ${arg}`);
-      } else if (cmd === "status") {
+      } else if (cmd === "status" || (cmd === "git" && rest[0] === "status")) {
         const { entries } = await api.gitStatus();
-        this.appendWebLine(
-          entries.length ? entries.map((e) => `${e.status}\t${e.path}`).join("\n") : "Working tree clean."
-        );
+        this.appendWebLine(entries.length ? entries.map((e) => `${e.status}\t${e.path}`).join("\n") : "Working tree clean.");
       } else if (cmd === "diff") {
-        const { diff } = await api.gitDiff();
-        this.appendWebLine(diff || "No uncommitted diffs.");
+        this.appendWebLine((await api.gitDiff()).diff || "No uncommitted diffs.");
       } else if (cmd === "git" && rest[0] === "log") {
         const { commits } = await api.gitCommits();
-        this.appendWebLine(
-          commits.length
-            ? commits.slice(0, 8).map((c) => `${c.short_sha}  ${c.message} (${c.author})`).join("\n")
-            : "No commits found."
-        );
-      } else if (cmd === "git" && rest[0] === "status") {
-        const { entries } = await api.gitStatus();
-        this.appendWebLine(
-          entries.length ? entries.map((e) => `${e.status}\t${e.path}`).join("\n") : "Working tree clean."
-        );
+        this.appendWebLine(commits.length ? commits.slice(0, 8).map((c) => `${c.short_sha}  ${c.message} (${c.author})`).join("\n") : "No commits found.");
       } else {
-        this.appendWebLine(
-          `Command '${cmd}' requires a native OS PTY (available in Incode IDE Desktop/Android app). Type 'help'.`
-        );
+        this.appendWebLine(`'${cmd}' requires a native OS PTY (use Desktop/Android app). Type 'help'.`);
       }
     } catch (err) {
       this.appendWebLine(`error: ${(err as Error).message}`);

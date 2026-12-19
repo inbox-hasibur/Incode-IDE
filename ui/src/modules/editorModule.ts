@@ -48,10 +48,10 @@ export const CODE_PANE_HTML = `
           <button id="wel-keys" class="btn">Configure Keys</button>
         </div>
         <div class="welcome-hints">
-          <span>New File</span><span><span class="kbd">Ctrl+N</span></span>
-          <span>Find in File</span><span><span class="kbd">Ctrl+F</span></span>
-          <span>Save File</span><span><span class="kbd">Ctrl+S</span></span>
-          <span>Send Agent Prompt</span><span><span class="kbd">Ctrl+Enter</span></span>
+          <span>New File</span><span><span class="kbd">Ctrl+Alt+N</span></span>
+          <span>Open Folder</span><span><span class="kbd">Ctrl+O</span></span>
+          <span>Toggle Sidebar / Term</span><span><span class="kbd">Ctrl+B</span> / <span class="kbd">Ctrl+J</span></span>
+          <span>Save / Find / Send</span><span><span class="kbd">Ctrl+S</span> · <span class="kbd">Ctrl+F</span> · <span class="kbd">Ctrl+Enter</span></span>
         </div>
       </div>
       <div id="cm-host" class="cm-host"></div>
@@ -548,6 +548,7 @@ export class EditorController {
       : "No file open";
     const welcome = document.getElementById("editor-welcome");
     if (welcome) welcome.classList.toggle("hidden", this.activeFilePath !== null);
+    document.getElementById("pane-code")?.classList.toggle("has-file", this.activeFilePath !== null);
   }
 
   private renderSymbolSelect(depCount = 0) {
