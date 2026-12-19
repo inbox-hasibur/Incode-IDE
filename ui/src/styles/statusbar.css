@@ -1,0 +1,62 @@
+/* Classic Blue Native IDE Status Bar */
+.ide-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--statusbar-height);
+  padding-right: 8px;
+  background: var(--ide-statusbar);
+  color: #ffffff;
+  font-size: var(--font-size-small);
+  line-height: var(--statusbar-height);
+  overflow: hidden;
+  white-space: nowrap;
+  user-select: none;
+  z-index: 30;
+}
+
+.status-left,
+.status-right {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  min-width: 0;
+}
+
+.status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  padding: 0 7px;
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-size: 12px;
+  line-height: var(--statusbar-height);
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+button.status-item:hover,
+a.status-item:hover {
+  background: rgba(255, 255, 255, 0.14);
+  text-decoration: none;
+}
+
+.status-item .codicon {
+  font-size: 13px;
+}
+
+.status-item.status-remote {
+  padding: 0 10px;
+  background: #16825d;
+}
+
+.status-item.status-remote:hover {
+  background: #1a966c;
+}
+
+.status-item.status-mode-local {
+  background: rgba(0, 0, 0, 0.16);
+}

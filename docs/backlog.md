@@ -49,9 +49,9 @@
 - [~] **INC-101** (`P0`, `repo`) **Initialize Cargo Workspace & Tauri 2.0 Mobile Project**
   - Created 6 workspace crates (`incode-core`, `incode-providers`, `incode-git`, `incode-index`, `incode-runtime`, `incode-bridge`), `src-tauri/` (`62` commands), `native/` templates, and `ui/`, plus startup `restore_last_workspace` support. *(Host workspace + Tauri shell check verified; `cargo tauri android init` pending local SDK.)*
 - [x] **INC-102** (`P0`, `ui`) **Responsive Mobile IDE Shell & Navigation**
-  - Monochrome Antigravity theme (`#141416`, `#1b1b1e`, `#f4f4f5`) with bottom tab bar (**Agent**, **Code**, **Files**, **Git**, **Term**), 3-column desktop/tablet split (`@media (min-width: 960px)`), topbar repo/mode/brain/`#ctx-pill`/`Web Mode` pills, multi-tab Open Buffers preserving edits, 1-tap Recent Repositories, flagship showcase & OS-aware download page (`landing.html`, `vercel.json`), and pure-browser `WebBackend` (`/ide`).
+  - Neutral charcoal workbench (`#323233` titlebar, `#333333` `@vscode/codicons` Activity Bar, `#252526` Explorer/Agent/Settings nav, `#1E1E1E` editor/terminal, `#007ACC` status bar, colored SVG file icons) with modular `ui/src/styles/*.css`, CSS Grid geometry verified at `1524×1031` (`16/16` Playwright tests), native-style titlebar menus, integrated **Incode Settings** tab, `<960px` 5-tab mobile nav (**Agent**, **Code**, **Files**, **Git**, **Term**), flagship showcase & OS-aware download page (`landing.html`, `vercel.json`), and pure-browser `WebBackend` (`/ide`).
 - [x] **INC-103** (`P0`, `ui`) **CodeMirror 6 Touch Editor & Keyboard Accessory Bar**
-  - Monochrome syntax highlighting (`@lezer/highlight`), mobile IME hardening (`autocorrect="off"`, `autocapitalize="off"`, `spellcheck="false"`), `Mod-s` save, `Mod-f` / `Find` monochrome search bar, `Ctrl/Cmd+Enter` agent shortcuts, `Revert` discard button, AST symbol + dependency count dropdown, modular `editorModule.ts` WebView buffer recovery across process kills, and `window.visualViewport`-pinned touch accessory bar (`Tab`, `{}`, `()`, `[]`, `=>`, `;`, `/`, `Undo`, `Redo`).
+  - Reused single CodeMirror 6 `EditorView` with per-buffer `EditorState` cache (cursor/selection/scroll/undo preserved across tabs), restrained VS Code-style syntax highlighting (`@lezer/highlight`), `30px` tabs with breadcrumbs, mobile IME hardening (`autocorrect="off"`, `autocapitalize="off"`, `spellcheck="false"`), `Mod-s` save, `Mod-f` Find bar, `Ctrl/Cmd+Enter` shortcuts, `Revert` discard button, AST symbol + dependency dropdown, WebView buffer recovery across process kills, and `window.visualViewport`-pinned touch accessory bar (`Tab`, `{}`, `()`, `[]`, `=>`, `;`, `/`, `Undo`, `Redo`).
 
 ### Virtual Filesystem & Direct GitHub Mode
 - [x] **INC-104** (`P0`, `incode-core`) **Unified `VfsProvider` Trait & Dirty Buffer Overlay**
@@ -91,7 +91,7 @@
 - [x] **INC-208** (`P0`, `incode-core`) **Async Agent ReAct Loop, Cancellation & Diff Proposal Engine**
   - Multi-step tool execution, snapshot checkpoints, cooperative `AgentSession::cancel_turn` (**Stop** button), `clear_history` (**Clear** button), and persisted history restoration.
 - [x] **INC-209** (`P0`, `ui`) **Mobile Agent Chat & Interactive Diff Cards**
-  - Streaming assistant responses, tool pills, and collapsible Diff Cards with **Apply**, **Reject**, and **Open File** actions.
+  - Integrated Agent workspace (`agentModule.ts`) with dynamic conversation title, local history/search drawer, XSS-safe Markdown rendering (`markdown.ts`), clickable workspace file references, collapsible tool activity rows with real elapsed timing, inline colored diff cards (**Apply**, **Reject**, **Open in Editor**), and unified `16px`-radius IME-safe composer.
 
 ---
 

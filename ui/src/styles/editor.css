@@ -1,0 +1,393 @@
+/* Editor Tabs, Breadcrumb, Find Bar, CodeMirror 6 & Welcome State */
+.ide-editor {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--ide-editor);
+  overflow: hidden;
+}
+
+.editor-tabbar {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  height: var(--editor-tab-height);
+  flex-shrink: 0;
+  background: #252526;
+  border-bottom: 1px solid var(--ide-tab-border);
+  overflow: hidden;
+  user-select: none;
+}
+
+.editor-tabs-scroll {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.editor-tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.tab-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  max-width: 220px;
+  padding: 0 8px 0 10px;
+  border-right: 1px solid var(--ide-tab-border);
+  background: var(--ide-tab-inactive);
+  color: var(--ide-text-secondary);
+  font-size: var(--font-size-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.tab-chip:hover {
+  background: var(--ide-tab-hover);
+  color: var(--ide-text-primary);
+}
+
+.tab-chip.active {
+  background: var(--ide-tab-active);
+  color: var(--ide-text-strong);
+}
+
+.tab-chip .tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-chip.is-dirty .tab-label {
+  color: var(--ide-modified);
+}
+
+.tab-dirty-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ide-text-primary);
+  flex-shrink: 0;
+  display: none;
+}
+
+.tab-chip.is-dirty .tab-dirty-dot {
+  display: inline-block;
+}
+
+.tab-chip.is-dirty:hover .tab-dirty-dot {
+  display: none;
+}
+
+.tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ide-text-secondary);
+  opacity: 0;
+  flex-shrink: 0;
+}
+
+.tab-chip.active .tab-close,
+.tab-chip:hover .tab-close {
+  opacity: 1;
+}
+
+.tab-chip.is-dirty:not(:hover) .tab-close {
+  display: none;
+}
+
+.tab-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--ide-text-strong);
+}
+
+.tab-close .codicon {
+  font-size: 13px;
+}
+
+.editor-tab-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 0 6px;
+  background: #252526;
+  flex-shrink: 0;
+}
+
+.editor-tab-actions .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.editor-tab-actions .icon-btn .codicon {
+  font-size: 15px;
+}
+
+/* Breadcrumb row */
+.editor-breadcrumb {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 22px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  background: var(--ide-editor);
+  font-size: var(--font-size-small);
+  color: var(--ide-text-secondary);
+  overflow: hidden;
+  user-select: none;
+}
+
+.editor-breadcrumb.hidden {
+  display: none;
+}
+
+.breadcrumb-path {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.breadcrumb-sep {
+  color: var(--ide-text-disabled);
+  font-size: 12px;
+}
+
+.breadcrumb-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.breadcrumb-select {
+  width: 128px;
+  height: 19px;
+  padding: 0 4px;
+  font-size: 11px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ide-text-secondary);
+}
+
+.breadcrumb-select:hover,
+.breadcrumb-select:focus {
+  background: var(--ide-surface-raised);
+  border-color: var(--ide-border-strong);
+  color: var(--ide-text-primary);
+}
+
+/* Find bar */
+.find-bar {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 5px 10px;
+  background: #252526;
+  border-bottom: 1px solid var(--ide-border-strong);
+}
+
+.find-bar.open {
+  display: flex;
+}
+
+.find-bar input {
+  width: 220px;
+  max-width: 45%;
+  height: 24px;
+  padding: 2px 8px;
+  font-size: var(--font-size-small);
+}
+
+.find-count {
+  font-size: var(--font-size-caption);
+  color: var(--ide-text-muted);
+  white-space: nowrap;
+  min-width: 34px;
+  text-align: center;
+}
+
+/* Editor stage (CodeMirror, Settings, Welcome) */
+.editor-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--ide-editor);
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+.cm-host {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--ide-editor);
+}
+
+.cm-host.hidden {
+  display: none;
+}
+
+.cm-host .cm-editor {
+  height: 100%;
+  font-family: var(--font-code);
+  font-size: var(--editor-font-size, var(--font-size-code));
+  line-height: 1.5;
+  background: var(--ide-editor);
+}
+
+.cm-host .cm-scroller {
+  font-family: var(--font-code);
+  line-height: 1.5;
+}
+
+.cm-host .cm-gutters {
+  background: var(--ide-editor);
+  border-right: none;
+  color: #858585;
+  min-width: 48px;
+}
+
+.cm-host .cm-lineNumbers .cm-gutterElement {
+  padding: 0 12px 0 8px;
+}
+
+/* Subtle native empty editor welcome */
+.editor-welcome {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  background: var(--ide-editor);
+}
+
+.editor-welcome.hidden {
+  display: none;
+}
+
+.welcome-mark {
+  width: 64px;
+  height: 64px;
+  opacity: 0.42;
+}
+
+.welcome-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.welcome-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--ide-text-primary);
+}
+
+.welcome-sub {
+  margin: 0;
+  font-size: var(--font-size-ui);
+  color: var(--ide-text-muted);
+}
+
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 480px;
+}
+
+.welcome-shortcuts {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 6px 18px;
+  font-size: var(--font-size-small);
+  color: var(--ide-text-muted);
+}
+
+.welcome-shortcuts span:nth-child(odd) {
+  text-align: right;
+}
+
+.welcome-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  max-width: 340px;
+}
+
+.welcome-recent-title {
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ide-text-muted);
+  margin-bottom: 4px;
+}
+
+.welcome-recent-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ide-text-link);
+  font-size: var(--font-size-small);
+  text-align: left;
+}
+
+.welcome-recent-item:hover {
+  background: var(--ide-hover);
+}
+
+.welcome-recent-mode {
+  color: var(--ide-text-muted);
+  font-size: var(--font-size-caption);
+}
+
+/* Mobile accessory bar (hidden on desktop) */
+.accessory-bar {
+  display: none;
+}

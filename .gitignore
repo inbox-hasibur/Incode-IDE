@@ -7,6 +7,9 @@ Cargo.lock
 ui/node_modules/
 ui/dist/
 ui/.vite/
+ui/artifacts/
+ui/test-results/
+ui/playwright-report/
 *.local
 
 # Tauri / Mobile builds

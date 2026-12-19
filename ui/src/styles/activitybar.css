@@ -1,0 +1,72 @@
+.ide-activitybar {
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  background: var(--ide-activitybar);
+  border-right: 1px solid var(--ide-border-subtle);
+  user-select: none;
+  overflow: hidden;
+}
+
+.activity-top,
+.activity-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.activity-item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: #999999;
+  text-decoration: none;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.activity-item .codicon {
+  font-size: var(--activity-icon-size);
+}
+
+.activity-item:hover {
+  color: var(--ide-text-strong);
+  background: var(--ide-hover);
+  text-decoration: none;
+}
+
+.activity-item.is-active {
+  background: var(--ide-activity-active);
+  color: var(--ide-text-strong);
+}
+
+.activity-badge {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--ide-accent);
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+  display: none;
+}
+
+.activity-badge.show {
+  display: inline-block;
+}

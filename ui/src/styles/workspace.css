@@ -1,0 +1,229 @@
+/* Desktop CSS Grid Workspace Shell */
+.ide-shell {
+  display: grid;
+  grid-template-rows: var(--titlebar-height) minmax(0, 1fr) var(--statusbar-height);
+  width: 100%;
+  height: var(--viewport-height, 100dvh);
+  overflow: hidden;
+  background: var(--ide-bg);
+}
+
+.ide-workspace {
+  display: grid;
+  grid-template-columns:
+    var(--activitybar-width)
+    var(--sidebar-width)
+    minmax(0, 1fr)
+    var(--agent-width);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.ide-sidebar {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ide-sidebar);
+  border-right: 1px solid var(--ide-border-subtle);
+  overflow: hidden;
+  position: relative;
+}
+
+.ide-center {
+  grid-column: 3;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) var(--terminal-height);
+  min-width: 0;
+  min-height: 0;
+  background: var(--ide-editor);
+  overflow: hidden;
+  position: relative;
+}
+
+.ide-center-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.tab-pane {
+  display: none;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.tab-pane.active {
+  display: flex;
+}
+
+.sidebar-view {
+  display: none;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sidebar-view.active {
+  display: flex;
+}
+
+.pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: var(--panel-header-height);
+  padding: 0 8px 0 12px;
+  background: var(--ide-sidebar);
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.pane-title {
+  font-size: var(--font-size-caption);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ide-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+/* Splitters: 1px visual line + 6px interactive hit target */
+.splitter {
+  position: absolute;
+  z-index: 25;
+  background: transparent;
+  transition: background var(--transition-fast);
+}
+
+.splitter-v {
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+}
+
+.splitter-h {
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: row-resize;
+}
+
+#split-explorer {
+  top: 0;
+  bottom: 0;
+  right: -3px;
+}
+
+#split-agent {
+  top: 0;
+  bottom: 0;
+  left: -3px;
+}
+
+#split-term {
+  left: 0;
+  right: 0;
+  top: -3px;
+}
+
+.splitter:hover::after,
+.splitter.dragging::after {
+  content: "";
+  position: absolute;
+  background: var(--ide-focus-border);
+}
+
+.splitter-v:hover::after,
+.splitter-v.dragging::after {
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+}
+
+.splitter-h:hover::after,
+.splitter-h.dragging::after {
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 2px;
+}
+
+/* Collapsed panel states */
+.ide-shell.explorer-collapsed .ide-workspace {
+  grid-template-columns: var(--activitybar-width) 0px minmax(0, 1fr) var(--agent-width);
+}
+.ide-shell.explorer-collapsed .ide-sidebar {
+  display: none;
+}
+
+.ide-shell.agent-collapsed .ide-workspace {
+  grid-template-columns: var(--activitybar-width) var(--sidebar-width) minmax(0, 1fr) 0px;
+}
+.ide-shell.agent-collapsed .ide-agent {
+  display: none;
+}
+
+.ide-shell.explorer-collapsed.agent-collapsed .ide-workspace {
+  grid-template-columns: var(--activitybar-width) 0px minmax(0, 1fr) 0px;
+}
+
+.ide-shell.term-collapsed .ide-center {
+  grid-template-rows: minmax(0, 1fr) 0px;
+}
+.ide-shell.term-collapsed .ide-terminal {
+  display: none;
+}
+
+.ide-shell.term-maximized .ide-center {
+  grid-template-rows: 0px minmax(0, 1fr);
+}
+.ide-shell.term-maximized .ide-center-main {
+  display: none;
+}
+
+.ide-shell.editor-maximized .ide-workspace {
+  grid-template-columns: var(--activitybar-width) 0px minmax(0, 1fr) 0px;
+}
+.ide-shell.editor-maximized .ide-sidebar,
+.ide-shell.editor-maximized .ide-agent,
+.ide-shell.editor-maximized .ide-terminal {
+  display: none;
+}
+.ide-shell.editor-maximized .ide-center {
+  grid-template-rows: minmax(0, 1fr) 0px;
+}
+
+/* Visibility utilities */
+.mobile-only {
+  display: none;
+}
+
+.desktop-only {
+  display: inline-flex;
+}
+
+.bottom-nav {
+  display: none;
+}

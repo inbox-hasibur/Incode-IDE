@@ -64,3 +64,29 @@ Immediately after completing code changes, syncing all docs (`changelog.md`, `ba
 - **No Secrets in Repo or Context:** Never commit API keys, tokens, or `.env` secrets. Keep `SecretRedactor` active on outbound LLM prompts and `.agent-context/` snapshots.
 - **No Unsanctioned Scraping / Anti-Bot Bypasses:** Never implement CAPTCHA solvers, browser fingerprinting spoofing, or scraping tunnels (e.g., against consumer Google Search AI). Use official APIs or local `llama.cpp` inference only.
 - **Path & Concurrency Safety:** Always route workspace file access through `normalize_rel_path` / `VfsProvider`, and never hold `std::sync::Mutex` locks across nested calls or `.await` points.
+
+---
+
+## 6. Mandatory UI Fidelity and Visual Verification Rules
+
+### Desktop Design Source of Truth
+
+The Incode IDE desktop workspace uses a high-density, native-style neutral charcoal IDE visual system with restrained semantic accents, language-specific colored file icons, and blue system chrome (`#323233` titlebar, `#333333` activity bar, `#252526` explorer/agent/settings nav, `#1E1E1E` editor/terminal/settings content, `#2D2D2D` inactive tabs/composer/user bubbles, `#007ACC` status bar).
+
+### Forbidden UI Changes
+
+- Do not redesign the IDE as a SaaS dashboard or replace the charcoal hierarchy with uniform black.
+- Do not introduce decorative gradients, glassmorphism, or unnecessary card containers inside the workspace.
+- Do not replace IDE Codicons or SVG file icons with emojis.
+- Do not remove semantic colors, increase spacing without reference evidence, or duplicate onboarding actions across panels.
+- Do not replace functional components with static mockups, break `<960px` mobile 5-tab/accessory-bar behavior, or fabricate provider quotas/plans/diagnostics.
+
+### Required Visual Verification
+
+Every visual frontend change must:
+1. Build cleanly (`ui/` `npm run build`).
+2. Run the actual rendered frontend and capture desktop + mobile screenshots (`npx playwright test` in `ui/` using local Edge channel).
+3. Inspect screenshots visually, verify panel geometry, colors, and zero horizontal overflow.
+4. Fix any identified regressions before claiming completion.
+
+A successful TypeScript build alone is never proof of visual correctness. If visual testing cannot be executed in a given environment, explicitly mark visual verification incomplete.

@@ -116,26 +116,48 @@ Incode-IDE/
 │       └── lib.rs                          # #[cfg_attr(mobile, tauri::mobile_entry_point)], run_with_secret_store, 62 #[tauri::command]s
 │
 └── ui/                                     # Mobile-first TypeScript + CodeMirror 6 + xterm.js + Tauri IPC + Web IDE frontend
-    ├── package.json                        # Vite 6, TypeScript 5.8, @tauri-apps/api, CodeMirror 6, xterm.js
+    ├── package.json                        # Vite 6, TypeScript 5.8, @vscode/codicons, @playwright/test, CM6, xterm.js
+    ├── playwright.config.ts                # Multi-viewport visual tests (Edge channel, 1524x1031 to 360x800)
     ├── tsconfig.json                       # Strict ESNext DOM config
     ├── vite.config.ts                      # Dev proxy (/api, /ws -> 127.0.0.1:4173), multi-page build -> ui/dist/
     ├── index.html                          # IDE HTML entrypoint (booted by Tauri & Vercel /ide)
-    ├── landing.html                        # Flagship monochrome showcase & OS-aware download page (Vercel /)
+    ├── landing.html                        # Flagship showcase & OS-aware download page (Vercel /)
+    ├── tests/
+    │   └── workspace.visual.spec.ts        # Empty & golden reference screenshots + geometry/color/mobile checks
     ├── public/
-    │   ├── favicon.svg                     # Monochrome orbit-dot app icon
+    │   ├── favicon.svg                     # Orbit-dot app icon
     │   └── incode-preview.svg              # Architecture & mobile UI showcase artwork served on landing page
     └── src/
+        ├── styles/                         # Modular neutral charcoal IDE design system (imported by styles.css)
+        │   ├── tokens.css                  # Surface, text, semantic, font, and 1524x1031 reference geometry tokens
+        │   ├── base.css                    # Reset, scrollbars, buttons, context menus, modals, toasts, toggles
+        │   ├── workspace.css               # 3-row CSS Grid shell, 4-column workspace, splitters, collapse states
+        │   ├── titlebar.css                # 35px #323233 titlebar, menu strip, layout toggles, Web Mode badge
+        │   ├── activitybar.css             # 44px #333333 Activity Bar with Codicons & rounded active selection
+        │   ├── explorer.css                # #252526 Explorer tree (22px rows), Search view, Source Control view
+        │   ├── editor.css                  # 30px tab strip (#1E1E1E/#2D2D2D), breadcrumbs, find bar, welcome
+        │   ├── settings.css                # Integrated Incode Settings editor tab + container-responsive layout
+        │   ├── agent.css                   # #252526 Agent panel, sanitized Markdown, diffs, 16px-radius composer
+        │   ├── terminal.css                # 36px #1E1E1E docked bottom panel (Problems/Output/Debug/Terminal/Diff)
+        │   ├── statusbar.css               # 21px #007ACC blue status bar with mode/branch/cursor/context items
+        │   └── mobile.css                  # Tablet 960-1199px clamping + <960px 5-tab mobile & accessory bar
         ├── modules/
-        │   ├── editorModule.ts             # EditorController (CM6, IME off attrs, visualViewport bar, buffer snapshots)
-        │   ├── gitModule.ts                # GitController (GitHub Direct/Local open, Web folder hints, commits, pull/push)
+        │   ├── agentModule.ts              # AgentController (sessions, history/search, Markdown, tool timing, diffs, composer)
+        │   ├── editorModule.ts             # EditorController (CM6 state cache, settings tab, 30px tabs, breadcrumbs, recovery)
+        │   ├── explorerModule.ts           # ExplorerController (tree, Git badges, keyboard nav, Outline/Timeline, Search)
+        │   ├── fileIcons.ts                # Original colored geometric SVG language & folder icons
+        │   ├── gitModule.ts                # GitController (Source Control sidebar, Direct/Local open, branches, pull/push)
+        │   ├── layoutModule.ts             # LayoutController (v2 localStorage splitters, clamping, menus, toasts)
+        │   ├── markdown.ts                 # XSS-safe Markdown renderer, syntax-highlighted code blocks, colored diffs
         │   ├── modalsModule.ts             # ModalsController (Brain Swap, Vault Keys/OAuth, Context, SSH/PRoot/GGUF)
-        │   └── terminalModule.ts           # TerminalController (xterm.js, FitAddon, WebSocket/Tauri PTY, Web Mode notice)
+        │   ├── settingsModule.ts           # SettingsController (19 categories, honest quota display, local prefs)
+        │   └── terminalModule.ts           # TerminalController (xterm.js PTY + honest incode-web $ sandbox console)
         ├── api.ts                          # 3-way router (Tauri IPC / HTTP+WS bridge / pure-browser WebBackend), escapeHtml
         ├── webBackend.ts                   # Pure-browser GitHub RAM API, showDirectoryPicker FS, Gemini/OpenRouter CORS loops
-        ├── main.ts                         # IncodeApp (5-zone Antigravity shell, Activity Bar, Explorer tree, agent chat)
-        ├── styles.css                      # Monochrome IDE theme, --viewport-height + .keyboard-open pinning, safe-area padding
+        ├── main.ts                         # IncodeApp (CSS Grid workbench shell, menus, shortcuts, controller wiring)
+        ├── styles.css                      # Entry stylesheet importing ui/src/styles/*.css
         ├── landing.ts                      # OS detector, interactive preview switcher, GitHub Release asset resolver
-        └── landing.css                     # Apple/Linear-style obsidian monochrome flagship landing stylesheet
+        └── landing.css                     # Flagship showcase landing stylesheet
 ```
 
 *(Generated/ignored directories present after local builds: `target/`, `Cargo.lock`, `ui/node_modules/`, `ui/dist/`, `src-tauri/gen/`.)*
@@ -316,11 +338,17 @@ flowchart TD
 
 - **`ui/src/api.ts` & `ui/src/webBackend.ts`:**
   - 3-way runtime router via `getBackendMode()`: detects `isTauriRuntime()` (`tauri`), probes `/api/health` (`bridge` -> HTTP + `/ws/agent` & `/ws/terminal`), or automatically engages pure-browser **`WebBackend`** (`web`, e.g. on static Vercel deployments) providing zero-server Direct GitHub RAM mode (`api.github.com` + `localStorage` PAT), Chrome/Edge `showDirectoryPicker()` local folder editing, and direct Gemini/OpenRouter CORS function-calling loops.
-- **`ui/src/main.ts` (`IncodeApp`):** Antigravity-aligned 5-zone resizable desktop layout (`36px` titlebar with menu strip & panel toggles, `46px` far-left **Activity Bar** with Explorer/Search/Git badge/Terminal/Downloads/Settings, `Explorer` with `New File` / `New Folder` / `Open Folder` / `Refresh` icons + empty-state CTAs + collapsible **Outline** & **Timeline** accordions, center **Editor** tabs + Welcome Canvas hiding dead toolbar + `#1e1e1e` CodeMirror + docked **Terminal/Output/Git Diff** panel, right **Agent** panel with welcome state + unified composer card & `+` slash popover, draggable splitters persisting in `localStorage`, and `22px` status bar with branch/counter icons) preserving the 5-tab mobile bottom nav + soft-keyboard accessory bar below `960px`. Delegates specialized panes cleanly to `ui/src/modules/`:
-  - **`modules/editorModule.ts` (`EditorController`):** Owns CodeMirror 6 setup, strict Antigravity monochrome `HighlightStyle` (`@lezer/highlight`), monochrome empty-state **Editor Welcome** canvas, mobile IME hardening (`autocorrect="off"`, `autocapitalize="off"`, `spellcheck="false"`, `autocomplete="off"`), `window.visualViewport` resize/scroll listener pinning `.accessory-bar` cleanly above the soft keyboard without focus loss, `Mod-s` / `Mod-f` Find bar, multi-tab Open Buffers, and `localStorage` + `WorkspaceInfo.open_buffers` snapshot recovery across WebView process kills.
-  - **`modules/terminalModule.ts` (`TerminalController`):** Owns docked Antigravity **Terminal | Output | Git Diff** bottom panel (`xterm.js` + `FitAddon` + OS PTY on native/bridge, and a real interactive monochrome **Web Console** handling `help`, `ls`, `cat`, `open`, `status`, `diff`, `git log`, `clear` with styled `Download App` button in Web Mode).
-  - **`modules/modalsModule.ts` (`ModalsController`):** Owns Brain Swap + Custom Brain builder, Vault Key Status + Gemini Free onboarding + GitHub OAuth Device Flow, `.agent-context/` inspector, and Runtime / Remote SSH / ARM64 PRoot / GGUF / `llama-server` modals.
-  - **`modules/gitModule.ts` (`GitController`):** Owns Two-Mode GitHub / Local repo opening (with Web Folder Picker hints in browser mode), Recent Repositories, branches, staging diff preview, Recent Commits, AI commit drafting, and push/remote-commit confirmation dialogs.
+- **`ui/src/main.ts` (`IncodeApp`):** High-density neutral charcoal desktop workbench built on CSS Grid (`35px` `#323233` titlebar with `File Edit Selection View Go Run Terminal Help` dropdown menus and layout toggles, `44px` `#333333` **Activity Bar** with `@vscode/codicons` and rounded `#414141` active state, `18.6vw` `#252526` **Sidebar** switching Explorer/Search/Source Control, flexible center with `30px` `#1E1E1E`/`#2D2D2D` tab strip + CodeMirror/integrated Settings + `24.25dvh` `#1E1E1E` bottom panel, `32.15vw` `#252526` flex-column **Agent** panel, and `21px` `#007ACC` blue status bar) while preserving the `<960px` 5-tab mobile bottom nav + `visualViewport`-pinned soft-keyboard accessory bar. Delegates cleanly to `ui/src/modules/`:
+  - **`modules/layoutModule.ts` (`LayoutController`):** Versioned `localStorage` layout prefs (`incode.layout.v2.*`), viewport clamping, pointer-capture splitters with double-click reset, maximize editor/terminal, native-style floating menus, context menus, and toasts.
+  - **`modules/explorerModule.ts` (`ExplorerController`):** Native-style Explorer (`22px` rows, colored file icons, Git `M`/`U`/`D` badges, keyboard nav, right-click context menu, collapsible **Outline** & **Timeline**) plus dedicated **Search** sidebar view.
+  - **`modules/editorModule.ts` (`EditorController`):** Single reused CodeMirror 6 `EditorView` caching per-buffer `EditorState` (preserves cursor/selection/scroll/undo across tabs), VS Code-style restrained syntax highlighting on `#1E1E1E`, `30px` tabs with dirty dot/hover close/middle-click close/context menu, integrated **Incode Settings** tab, breadcrumbs, back/forward history, find bar, mobile IME hardening, `visualViewport` pinning, and WebView buffer snapshot recovery.
+  - **`modules/settingsModule.ts` (`SettingsController`):** Integrated **Incode Settings** editor tab (`224px` left nav + `#1E1E1E` right content, container-responsive strip below `620px`) covering Preferences, Agent/Models & Usage (honest `"Quota unavailable from provider"`), Providers, API Keys, Context, Permissions, Git/Repo Mode, Editor, Terminal, Runtime, SSH, Offline Models, Recent Workspaces, Feedback, and Account.
+  - **`modules/agentModule.ts` (`AgentController`):** Dynamic conversation title header, local session history/search drawer, right-aligned `#2D2D2D` user bubbles, borderless flat assistant replies via XSS-safe `markdown.ts`, clickable file references, collapsible tool activity with real elapsed timing, inline colored diff review cards, and unified `16px`-radius Composer (`+` attach/slash popover, model selector, approval policy, mic, IME-safe `Enter`/`Shift+Enter`/`Escape`, Send→Stop button).
+  - **`modules/fileIcons.ts` & `modules/markdown.ts`:** Original geometric SVG colored language/folder icons and strict HTML-escaped Markdown/code/diff renderer.
+  - **`modules/terminalModule.ts` (`TerminalController`):** Docked `36px` `#1E1E1E` bottom panel (**Problems | Output | Debug Console | Terminal | Git Diff**), `xterm.js` + `FitAddon` + OS PTY on native/bridge, and honest interactive `incode-web $` console on Web.
+  - **`modules/modalsModule.ts` (`ModalsController`):** Quick modal dialogs for Brain Swap + Custom Brain builder, Vault Key Status + OAuth Device Flow, `.agent-context/` inspector, and Runtime / Remote SSH / ARM64 PRoot / GGUF / `llama-server`.
+  - **`modules/gitModule.ts` (`GitController`):** Source Control sidebar for Two-Mode GitHub / Local repo opening (with Web Folder Picker hints), Recent Repositories, branches, staging status sync, diff preview, Recent Commits, AI commit drafting, and push/remote-commit confirmations.
+- **`ui/src/styles/*.css` & `ui/tests/workspace.visual.spec.ts`:** Modular stylesheet split imported by `ui/src/styles.css` plus Playwright visual regression suite (`playwright.config.ts`, reusing local Edge) verifying empty & golden populated states, exact `1524×1031` geometry, `#007ACC` status bar, collapsed panels, zero overflow, and mobile composer visibility across 8 viewports.
 - **`ui/landing.html`, `ui/src/landing.ts`, `ui/src/landing.css` & `vercel.json`:** Flagship monochrome product showcase (`/`), OS-aware 5-platform download hub querying live GitHub Releases (`/download`), track comparisons, and multi-page Vite + Vercel SPA rewrites (`/`, `/ide`, `/download`, `/incode-ide`).
 
 ---

@@ -1,0 +1,120 @@
+:root {
+  color-scheme: dark;
+
+  /* =========================================================
+     INCODE IDE — DESKTOP DESIGN SYSTEM
+     Neutral charcoal IDE with restrained semantic accents,
+     language-specific colored file icons & blue system chrome
+     ========================================================= */
+
+  /* Workspace surfaces */
+  --ide-bg: #1e1e1e;
+  --ide-titlebar: #323233;
+  --ide-activitybar: #333333;
+  --ide-sidebar: #252526;
+  --ide-editor: #1e1e1e;
+  --ide-agent: #252526;
+  --ide-terminal: #1e1e1e;
+  --ide-panel: #1e1e1e;
+
+  /* Editor tabs */
+  --ide-tab-active: #1e1e1e;
+  --ide-tab-inactive: #2d2d2d;
+  --ide-tab-hover: #323232;
+  --ide-tab-border: #252526;
+
+  /* Elevated surfaces */
+  --ide-surface: #252526;
+  --ide-surface-raised: #2d2d2d;
+  --ide-surface-hover: #383838;
+  --ide-surface-active: #37373d;
+  --ide-activity-active: #414141;
+
+  /* Agent panel tokens */
+  --agent-composer-bg: #2d2d2d;
+  --agent-composer-border: #383838;
+  --agent-composer-focus: #505050;
+  --agent-user-message: #2d2d2d;
+  --agent-code-bg: #1e1e1e;
+  --agent-inline-code: #333333;
+  --agent-inline-code-fg: #e6c179;
+
+  /* Typography colors */
+  --ide-text: #cccccc;
+  --ide-text-primary: #e0e0e0;
+  --ide-text-strong: #ffffff;
+  --ide-text-secondary: #aaaaaa;
+  --ide-text-muted: #929292;
+  --ide-text-disabled: #737373;
+  --ide-text-link: #4daafc;
+
+  /* Borders & dividers */
+  --ide-border: #303030;
+  --ide-border-subtle: #2b2b2b;
+  --ide-border-strong: #414141;
+  --ide-focus-border: #007fd4;
+
+  /* Semantic accents */
+  --ide-accent: #007acc;
+  --ide-button: #0e639c;
+  --ide-button-hover: #1177bb;
+  --ide-statusbar: #007acc;
+  --ide-statusbar-remote: #16825d;
+  --ide-success: #89d185;
+  --ide-warning: #cca700;
+  --ide-error: #f48771;
+  --ide-modified: #e2c08d;
+  --ide-added: #73c991;
+  --ide-untracked: #73c991;
+  --ide-deleted: #c74e39;
+
+  /* Interaction overlays */
+  --ide-hover: rgba(255, 255, 255, 0.075);
+  --ide-selected: rgba(255, 255, 255, 0.11);
+  --ide-selected-inactive: #37373d;
+  --ide-selected-active: #094771;
+
+  /* Fonts */
+  --font-ui: "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-code: "Cascadia Code", "Cascadia Mono", Consolas, "SFMono-Regular", "Liberation Mono", monospace;
+
+  --font-size-ui: 13px;
+  --font-size-code: 14px;
+  --font-size-small: 12px;
+  --font-size-caption: 11px;
+  --font-size-chat: 14px;
+
+  /* Desktop reference geometry (1524 x 1031) */
+  --titlebar-height: 35px;
+  --statusbar-height: 21px;
+  --activitybar-width: 44px;
+  --sidebar-width: clamp(220px, 18.6vw, 340px);
+  --agent-width: clamp(320px, 32.15vw, 650px);
+  --terminal-height: clamp(140px, 24.25dvh, 420px);
+
+  /* Component sizing */
+  --editor-tab-height: 30px;
+  --tree-row-height: 22px;
+  --panel-header-height: 35px;
+  --terminal-header-height: 36px;
+  --agent-header-height: 40px;
+  --toolbar-icon-size: 16px;
+  --activity-icon-size: 21px;
+  --settings-nav-width: 224px;
+
+  /* Radii */
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-message: 12px;
+  --radius-composer: 16px;
+
+  /* Motion */
+  --transition-fast: 80ms ease;
+  --transition-normal: 140ms ease;
+
+  /* Elevation */
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.48);
+  --shadow-modal: 0 18px 48px rgba(0, 0, 0, 0.62);
+}

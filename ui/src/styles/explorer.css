@@ -1,0 +1,347 @@
+/* Explorer Sidebar, File Tree, Outline, Timeline & Search View */
+.explorer-root-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: 22px;
+  padding: 0 4px 0 4px;
+  background: var(--ide-sidebar);
+  color: var(--ide-text-primary);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.explorer-root-header:hover {
+  background: var(--ide-hover);
+}
+
+.explorer-root-left {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.explorer-root-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explorer-root-actions {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  opacity: 0;
+  transition: opacity var(--transition-fast);
+}
+
+.explorer-root-header:hover .explorer-root-actions,
+.ide-sidebar:hover .explorer-root-actions,
+.explorer-root-actions.always-visible {
+  opacity: 1;
+}
+
+.explorer-root-actions .icon-btn {
+  width: 20px;
+  height: 20px;
+}
+
+.explorer-root-actions .icon-btn .codicon {
+  font-size: 14px;
+}
+
+.explorer-tree {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 0 6px;
+}
+
+.explorer-tree:focus {
+  outline: none;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: var(--tree-row-height);
+  padding-right: 8px;
+  font-size: var(--font-size-ui);
+  line-height: var(--tree-row-height);
+  color: var(--ide-text);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.tree-row:hover {
+  background: #2a2d2e;
+  color: var(--ide-text-primary);
+}
+
+.tree-row.is-selected {
+  background: var(--ide-selected-inactive);
+  color: var(--ide-text-strong);
+}
+
+.explorer-tree:focus .tree-row.is-selected,
+.tree-row.is-active {
+  background: var(--ide-selected-active);
+  color: var(--ide-text-strong);
+}
+
+.explorer-tree:not(:focus) .tree-row.is-focused {
+  background: var(--ide-selected-inactive);
+  color: var(--ide-text-strong);
+}
+
+.explorer-tree:focus .tree-row.is-focused {
+  background: var(--ide-selected-active);
+  color: var(--ide-text-strong);
+}
+
+.tree-main {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.tree-chevron {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--ide-text-secondary);
+}
+
+.tree-chevron .codicon {
+  font-size: 14px;
+}
+
+.tree-chevron.spacer {
+  visibility: hidden;
+}
+
+.file-icon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.file-icon svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.tree-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-row.is-dirty .tree-label {
+  color: var(--ide-modified);
+}
+
+.tree-git-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 2px;
+  flex-shrink: 0;
+}
+
+.tree-git-badge.modified { color: var(--ide-modified); }
+.tree-git-badge.added { color: var(--ide-added); }
+.tree-git-badge.deleted { color: var(--ide-deleted); }
+
+.tree-section-label {
+  padding: 6px 10px 3px;
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ide-text-muted);
+}
+
+/* Explorer empty state */
+.explorer-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  font-size: var(--font-size-small);
+  color: var(--ide-text-secondary);
+  line-height: 1.45;
+}
+
+.explorer-empty-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+}
+
+/* Bottom accordions: Outline & Timeline */
+.explorer-accordion {
+  border-top: 1px solid var(--ide-border-subtle);
+  background: var(--ide-sidebar);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 170px;
+}
+
+.accordion-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--ide-text-primary);
+  font-size: var(--font-size-caption);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-align: left;
+  width: 100%;
+  user-select: none;
+}
+
+.accordion-head:hover {
+  background: var(--ide-hover);
+}
+
+.accordion-head-left {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.accordion-head .codicon {
+  font-size: 14px;
+  color: var(--ide-text-secondary);
+}
+
+.accordion-count {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ide-text-muted);
+}
+
+.accordion-body {
+  overflow-y: auto;
+  padding: 2px 0 6px;
+}
+
+.explorer-accordion.collapsed .accordion-body {
+  display: none;
+}
+
+.accordion-empty {
+  padding: 4px 12px 6px 22px;
+  font-size: var(--font-size-small);
+  color: var(--ide-text-muted);
+}
+
+/* Search Sidebar View */
+.search-box-wrap {
+  padding: 6px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-bottom: 1px solid var(--ide-border-subtle);
+}
+
+.search-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.search-match-preview {
+  color: var(--ide-text-muted);
+  font-family: var(--font-code);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Source Control Sidebar View */
+.scm-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scm-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scm-section-title {
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ide-text-muted);
+}
+
+.scm-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  font-size: var(--font-size-small);
+  color: var(--ide-text);
+  cursor: pointer;
+}
+
+.scm-status-row:hover {
+  background: var(--ide-hover);
+}
+
+.scm-diff-box {
+  margin: 0;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--ide-editor);
+  border: 1px solid var(--ide-border);
+  font-family: var(--font-code);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ide-text);
+  overflow: auto;
+  white-space: pre;
+  max-height: 200px;
+}

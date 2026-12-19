@@ -67,7 +67,7 @@ flowchart TD
 | Layer | Language / Library | Purpose |
 | :--- | :--- | :--- |
 | **Mobile App Shell** | Rust (**Tauri 2.0 Mobile**) | Native Android/iOS packaging, IPC, secure storage, minimal RAM overhead |
-| **Code Editor & Terminal UI** | TypeScript (**CodeMirror 6** + **xterm.js**) | Smooth touch scrolling, syntax highlighting, inline AI diff hunks, PTY terminal |
+| **Code Editor & Terminal UI** | TypeScript (**CodeMirror 6** + **xterm.js** + **`@vscode/codicons`**) | Neutral charcoal desktop/mobile IDE shell (`ui/src/styles/*.css`, `#1E1E1E`/`#252526`/`#007ACC`), integrated Settings tab, smooth touch scrolling, syntax highlighting, inline AI diffs, PTY terminal |
 | **Agent & API Router** | Rust (`tokio`, `reqwest`) | Normalized `ModelProvider` trait, streaming SSE, tool loop, Gemini/OpenRouter/CLI routing |
 | **Git Operations** | C (**libgit2** via `git2`) + Rust (`reqwest`) | Native on-device clone/commit/push AND zero-storage GitHub API mode |
 | **Knowledge Base & AST** | C (**Tree-sitter** + **SQLite** + **`sqlite-vec`**) | Millisecond AST parsing, symbol dependency maps, and vector retrieval across model swaps |
