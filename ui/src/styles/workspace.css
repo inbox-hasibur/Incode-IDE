@@ -224,6 +224,7 @@
   display: inline-flex;
 }
 
-.bottom-nav {
+.bottom-nav,
+.mobile-drawer-backdrop {
   display: none;
 }

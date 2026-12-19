@@ -12,6 +12,7 @@ import {
 import { AGENT_PANE_HTML, AgentController } from "./modules/agentModule";
 import { CODE_PANE_HTML, EditorController, SETTINGS_TAB_ID } from "./modules/editorModule";
 import { EXPLORER_VIEW_HTML, ExplorerController, SEARCH_VIEW_HTML } from "./modules/explorerModule";
+import { EXTENSIONS_VIEW_HTML, ExtensionsController } from "./modules/extensionsModule";
 import { GIT_PANE_HTML, GitController } from "./modules/gitModule";
 import { LayoutController } from "./modules/layoutModule";
 import { MODAL_HTML, ModalsController } from "./modules/modalsModule";
@@ -19,7 +20,7 @@ import { SettingsController } from "./modules/settingsModule";
 import { TERMINAL_PANE_HTML, TerminalController } from "./modules/terminalModule";
 
 type MobileTabId = "agent" | "code" | "files" | "git" | "terminal";
-type SidebarViewId = "explorer" | "search" | "git";
+type SidebarViewId = "explorer" | "search" | "git" | "extensions";
 
 class IncodeApp {
   private mobileTab: MobileTabId = "agent";
@@ -33,6 +34,7 @@ class IncodeApp {
   private unbindViewport: (() => void) | null = null;
 
   private layout = new LayoutController();
+  private extensions = new ExtensionsController();
 
   private settings = new SettingsController({
     getWorkspace: () => this.workspace,
@@ -122,10 +124,19 @@ class IncodeApp {
       this.editor.activeFilePath && this.editor.activeFilePath !== SETTINGS_TAB_ID
         ? this.editor.activeFilePath
         : null,
+    getWorkspaceName: () => this.workspace?.name ?? null,
+    getOpenTabs: () => Array.from(this.editor.openBuffers.keys()),
     getBrains: () => this.brains,
     getActiveBrainId: () => this.activeBrainId,
+    selectBrain: async (id) => {
+      await api.selectBrain(id);
+      this.activeBrainId = id;
+      this.updateHeaderAndStatus();
+    },
     openBrainPicker: () => this.modals.openBrainModal(),
     openSettingsKeys: () => this.editor.openSettingsTab("apikeys"),
+    openSettingsModels: () => this.editor.openSettingsTab("models"),
+    openExtensions: () => this.openSidebarView("extensions"),
     openContextModal: () => void this.modals.openContextModal(),
     openFile: (path) => this.editor.openFile(path),
     openGit: () => this.openSidebarView("git"),
@@ -230,7 +241,8 @@ class IncodeApp {
           </div>
         </header>
 
-        <main class="ide-workspace" data-mobile-tab="agent">
+        <main class="ide-workspace" data-mobile-tab="code" data-drawer="none">
+          <div id="mobile-drawer-backdrop" class="mobile-drawer-backdrop" aria-hidden="true"></div>
           <aside class="ide-activitybar" aria-label="Activity Bar">
             <div class="activity-top">
               <button type="button" id="act-explorer" class="activity-item is-active" title="Explorer (Ctrl+B)" aria-label="Explorer">
@@ -242,6 +254,9 @@ class IncodeApp {
               <button type="button" id="act-git" class="activity-item" title="Source Control" aria-label="Source Control">
                 <span class="codicon codicon-source-control"></span>
                 <span id="git-act-badge" class="activity-badge">0</span>
+              </button>
+              <button type="button" id="act-extensions" class="activity-item" title="Extensions (Ctrl+Shift+X)" aria-label="Extensions">
+                <span class="codicon codicon-extensions"></span>
               </button>
               <button type="button" id="act-run" class="activity-item" title="Run &amp; Runtime" aria-label="Run">
                 <span class="codicon codicon-debug-alt"></span>
@@ -266,6 +281,7 @@ class IncodeApp {
           <aside class="ide-sidebar" aria-label="Primary Side Bar">
             ${EXPLORER_VIEW_HTML}
             ${SEARCH_VIEW_HTML}
+            ${EXTENSIONS_VIEW_HTML}
             ${GIT_PANE_HTML}
             <div id="split-explorer" class="splitter splitter-v" title="Drag to resize Explorer (double-click to reset)"></div>
           </aside>
@@ -310,8 +326,8 @@ class IncodeApp {
         </footer>
 
         <nav class="bottom-nav" aria-label="Mobile Navigation">
-          <button type="button" class="nav-btn active" data-tab="agent"><span class="codicon codicon-sparkle"></span><span>Agent</span></button>
-          <button type="button" class="nav-btn" data-tab="code"><span class="codicon codicon-code"></span><span>Code</span></button>
+          <button type="button" class="nav-btn" data-tab="agent"><span class="codicon codicon-sparkle"></span><span>Agent</span></button>
+          <button type="button" class="nav-btn active" data-tab="code"><span class="codicon codicon-code"></span><span>Code</span></button>
           <button type="button" class="nav-btn" data-tab="files"><span class="codicon codicon-files"></span><span>Files</span></button>
           <button type="button" class="nav-btn" data-tab="git"><span class="codicon codicon-source-control"></span><span>Git</span></button>
           <button type="button" class="nav-btn" data-tab="terminal"><span class="codicon codicon-terminal"></span><span>Term</span></button>
@@ -340,7 +356,20 @@ class IncodeApp {
     };
     document.getElementById("toggle-agent-btn")!.onclick = () => this.layout.toggleAgent();
     document.getElementById("tb-search-btn")!.onclick = () => this.openSidebarView("search");
-    document.getElementById("tb-settings-btn")!.onclick = () => this.editor.openSettingsTab("models");
+    document.getElementById("tb-settings-btn")!.onclick = (e) => {
+      this.layout.showMenu(e.currentTarget as HTMLElement, [
+        { label: "Settings", shortcut: "Ctrl+,", action: () => this.editor.openSettingsTab("models") },
+        { separator: true },
+        { label: "Extensions", shortcut: "Ctrl+Shift+X", action: () => this.openSidebarView("extensions") },
+        { label: "Open Keyboard Shortcuts", shortcut: "Ctrl+K Ctrl+S", action: () => this.editor.openSettingsTab("shortcuts") },
+        { label: "API Keys & Vault", action: () => this.editor.openSettingsTab("apikeys") },
+        { separator: true },
+        { label: "Runtime & Tasks", action: () => this.editor.openSettingsTab("runtime") },
+        { label: "Restore Default Layout", action: () => this.layout.restoreDefaultLayout() },
+      ]);
+    };
+
+    document.getElementById("mobile-drawer-backdrop")!.onclick = () => this.setMobileDrawer("none");
 
     document.getElementById("act-explorer")!.onclick = () => {
       if (this.sidebarView === "explorer" && !this.layout.shell.classList.contains("explorer-collapsed")) {
@@ -351,6 +380,7 @@ class IncodeApp {
     };
     document.getElementById("act-search")!.onclick = () => this.openSidebarView("search");
     document.getElementById("act-git")!.onclick = () => this.openSidebarView("git");
+    document.getElementById("act-extensions")!.onclick = () => this.openSidebarView("extensions");
     document.getElementById("act-run")!.onclick = () => this.editor.openSettingsTab("runtime");
     document.getElementById("act-term")!.onclick = () => {
       this.layout.toggleTerminal();
@@ -375,6 +405,7 @@ class IncodeApp {
     });
 
     this.explorer.bindControls();
+    this.extensions.bindControls();
     this.editor.bindControls();
     this.git.bindControls();
     this.agent.bindControls();
@@ -453,34 +484,57 @@ class IncodeApp {
   private openSidebarView(view: SidebarViewId) {
     this.sidebarView = view;
     if (window.innerWidth >= 960) this.layout.toggleExplorer(true);
-    else this.setMobileTab(view === "git" ? "git" : "files");
-    for (const id of ["explorer", "search", "git"] as const) {
+    else this.setMobileDrawer("left");
+    for (const id of ["explorer", "search", "git", "extensions"] as const) {
       document.getElementById(`sidebar-${id}`)?.classList.toggle("active", id === view);
     }
     document.getElementById("act-explorer")?.classList.toggle("is-active", view === "explorer");
     document.getElementById("act-search")?.classList.toggle("is-active", view === "search");
     document.getElementById("act-git")?.classList.toggle("is-active", view === "git");
+    document.getElementById("act-extensions")?.classList.toggle("is-active", view === "extensions");
     if (view === "search") document.getElementById("file-filter")?.focus();
     if (view === "git") void this.git.refreshGit();
+    if (view === "extensions") this.extensions.ensureLoaded();
+  }
+
+  private setMobileDrawer(drawer: "none" | "left" | "right") {
+    const wsEl = document.querySelector<HTMLElement>(".ide-workspace");
+    if (wsEl) wsEl.dataset.drawer = drawer;
+    if (drawer !== "right") {
+      document.getElementById("pane-agent")?.classList.remove("mobile-expanded");
+    }
   }
 
   private setMobileTab(tab: MobileTabId) {
     this.mobileTab = tab;
     const wsEl = document.querySelector<HTMLElement>(".ide-workspace");
-    if (wsEl) wsEl.dataset.mobileTab = tab;
+    if (wsEl) {
+      if (tab === "files" || tab === "git") {
+        const targetView: SidebarViewId = tab === "git" ? "git" : "explorer";
+        const isSameOpen = wsEl.dataset.drawer === "left" && this.sidebarView === targetView;
+        wsEl.dataset.drawer = isSameOpen ? "none" : "left";
+        this.openSidebarViewNoMobileBounce(targetView);
+        if (tab === "git") void this.git.refreshGit();
+      } else if (tab === "agent") {
+        const isSameOpen = wsEl.dataset.drawer === "right";
+        wsEl.dataset.drawer = isSameOpen ? "none" : "right";
+      } else {
+        wsEl.dataset.mobileTab = tab;
+        wsEl.dataset.drawer = "none";
+        if (tab === "terminal") { this.terminal.ensureMounted(); this.terminal.syncFit(true); }
+      }
+    }
     document.querySelectorAll<HTMLButtonElement>(".nav-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === tab);
     });
-    if (tab === "files") this.openSidebarViewNoMobileBounce("explorer");
-    else if (tab === "git") { this.openSidebarViewNoMobileBounce("git"); void this.git.refreshGit(); }
-    else if (tab === "terminal") { this.terminal.ensureMounted(); this.terminal.syncFit(true); }
   }
 
   private openSidebarViewNoMobileBounce(view: SidebarViewId) {
     this.sidebarView = view;
-    for (const id of ["explorer", "search", "git"] as const) {
+    for (const id of ["explorer", "search", "git", "extensions"] as const) {
       document.getElementById(`sidebar-${id}`)?.classList.toggle("active", id === view);
     }
+    if (view === "extensions") this.extensions.ensureLoaded();
   }
 
   private handleGlobalShortcut(e: KeyboardEvent) {
@@ -490,6 +544,7 @@ class IncodeApp {
     else if (key === "j") { e.preventDefault(); this.layout.toggleTerminal(); this.terminal.syncFit(true); }
     else if (key === ",") { e.preventDefault(); this.editor.openSettingsTab("models"); }
     else if (key === "f" && e.shiftKey) { e.preventDefault(); this.openSidebarView("search"); }
+    else if (key === "x" && e.shiftKey) { e.preventDefault(); this.openSidebarView("extensions"); }
     else if (key === "n" && e.altKey) { e.preventDefault(); void this.createNewFileFlow(); }
     else if (key === "o") { e.preventDefault(); void this.openLocalFolderQuick(); }
   }

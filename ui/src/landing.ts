@@ -38,7 +38,7 @@ const OS_LABELS: Record<PlatformId, string> = {
 function applySubpathLinks() {
   const prefix = basePrefix();
   const ideHref = `${prefix}/ide`;
-  for (const id of ["nav-web-link", "nav-launch-btn", "hero-launch-btn", "inline-launch-link"]) {
+  for (const id of ["nav-web-link", "nav-launch-btn", "hero-launch-btn", "inline-launch-link", "strip-web-pill", "bottom-launch-btn", "footer-web-link"]) {
     const el = document.getElementById(id) as HTMLAnchorElement | null;
     if (el) el.href = ideHref;
   }
@@ -48,10 +48,12 @@ function applyOsHighlight() {
   const detected = detectVisitorOs();
   if (!detected) return;
 
-  const heroDlBtn = document.getElementById("hero-dl-btn") as HTMLAnchorElement | null;
-  if (heroDlBtn) {
-    heroDlBtn.textContent = `Download for ${OS_LABELS[detected]}`;
+  const heroDlLabel = document.getElementById("hero-dl-label");
+  if (heroDlLabel) {
+    heroDlLabel.textContent = `Download for ${OS_LABELS[detected]}`;
   }
+
+  document.querySelector<HTMLElement>(`.os-pill[data-os-pill="${detected}"]`)?.classList.add("recommended");
 
   const card = document.querySelector<HTMLElement>(`.pcard[data-os="${detected}"]`);
   if (card) {

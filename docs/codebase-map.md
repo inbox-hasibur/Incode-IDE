@@ -142,14 +142,17 @@ Incode-IDE/
         │   ├── statusbar.css               # 21px #007ACC blue status bar with mode/branch/cursor/context items
         │   └── mobile.css                  # Tablet 960-1199px clamping + <960px 5-tab mobile & accessory bar
         ├── modules/
-        │   ├── agentModule.ts              # AgentController (sessions, history/search, Markdown, tool timing, diffs, composer)
-        │   ├── editorModule.ts             # EditorController (CM6 state cache, settings tab, 30px tabs, breadcrumbs, recovery)
+        │   ├── agentModule.ts              # AgentController (2 side sliders, Add Context & Model popovers, Markdown, diffs)
+        │   ├── editorModule.ts             # EditorController (CM6 state cache, minimap, settings tab, 30px tabs, recovery)
         │   ├── explorerModule.ts           # ExplorerController (tree, Git badges, keyboard nav, Outline/Timeline, Search)
+        │   ├── extensionsModule.ts         # ExtensionsController (built-in modules + live Open VSX Registry browser)
         │   ├── fileIcons.ts                # Original colored geometric SVG language & folder icons
         │   ├── gitModule.ts                # GitController (Source Control sidebar, Direct/Local open, branches, pull/push)
         │   ├── layoutModule.ts             # LayoutController (v2 localStorage splitters, clamping, menus, toasts)
         │   ├── markdown.ts                 # XSS-safe Markdown renderer, syntax-highlighted code blocks, colored diffs
+        │   ├── minimap.ts                  # CodeMinimapController (interactive canvas code preview + touch scrubber)
         │   ├── modalsModule.ts             # ModalsController (Brain Swap, Vault Keys/OAuth, Context, SSH/PRoot/GGUF)
+        │   ├── providerIcons.ts            # Colored inline SVG provider/model marks (Gemini, Claude, DeepSeek, local)
         │   ├── settingsModule.ts           # SettingsController (19 categories, honest quota display, local prefs)
         │   └── terminalModule.ts           # TerminalController (xterm.js PTY + honest incode-web $ sandbox console)
         ├── api.ts                          # 3-way router (Tauri IPC / HTTP+WS bridge / pure-browser WebBackend), escapeHtml
@@ -343,8 +346,8 @@ flowchart TD
   - **`modules/explorerModule.ts` (`ExplorerController`):** Native-style Explorer (`22px` rows, colored file icons, Git `M`/`U`/`D` badges, keyboard nav, right-click context menu, collapsible **Outline** & **Timeline**) plus dedicated **Search** sidebar view.
   - **`modules/editorModule.ts` (`EditorController`):** Single reused CodeMirror 6 `EditorView` caching per-buffer `EditorState` (preserves cursor/selection/scroll/undo across tabs), VS Code-style restrained syntax highlighting on `#1E1E1E`, `30px` tabs with dirty dot/hover close/middle-click close/context menu, integrated **Incode Settings** tab, breadcrumbs, back/forward history, find bar, mobile IME hardening, `visualViewport` pinning, and WebView buffer snapshot recovery.
   - **`modules/settingsModule.ts` (`SettingsController`):** Integrated **Incode Settings** editor tab (`224px` left nav + `#1E1E1E` right content, container-responsive strip below `620px`) covering Preferences, Agent/Models & Usage (honest `"Quota unavailable from provider"`), Providers, API Keys, Context, Permissions, Git/Repo Mode, Editor, Terminal, Runtime, SSH, Offline Models, Recent Workspaces, Feedback, and Account.
-  - **`modules/agentModule.ts` (`AgentController`):** Dynamic conversation title header, local session history/search drawer, right-aligned `#2D2D2D` user bubbles, borderless flat assistant replies via XSS-safe `markdown.ts`, clickable file references, collapsible tool activity with real elapsed timing, inline colored diff review cards, and unified `16px`-radius Composer (`+` attach/slash popover, model selector, approval policy, mic, IME-safe `Enter`/`Shift+Enter`/`Escape`, Send→Stop button).
-  - **`modules/fileIcons.ts` & `modules/markdown.ts`:** Original geometric SVG colored language/folder icons and strict HTML-escaped Markdown/code/diff renderer.
+  - **`modules/agentModule.ts` (`AgentController`):** Dynamic conversation title header, **2 slide-over drawers** (left Conversations/Extensions/Settings drawer + right Overview/Open Tabs/Side Question/Tool Tasks drawer), colored-icon **Model Picker** popover, **Add Context (`+`)** popover (with local file attach), right-aligned `#2D2D2D` user bubbles, borderless flat assistant replies via XSS-safe `markdown.ts`, clickable file references, collapsible tool activity with real elapsed timing, inline colored diff review cards, and unified `16px`-radius Composer (`Enter`/`Shift+Enter`/`Escape`, Send→Stop button).
+  - **`modules/extensionsModule.ts` (`ExtensionsController`), `modules/minimap.ts` (`CodeMinimapController`), `modules/providerIcons.ts`, `modules/fileIcons.ts` & `modules/markdown.ts`:** Live Open VSX Registry browser + built-in module list, interactive high-DPI canvas Code Minimap / mobile touch scrubber, colored SVG AI provider marks, original geometric colored language/folder icons, and strict HTML-escaped Markdown/code/diff renderer.
   - **`modules/terminalModule.ts` (`TerminalController`):** Docked `36px` `#1E1E1E` bottom panel (**Problems | Output | Debug Console | Terminal | Git Diff**), `xterm.js` + `FitAddon` + OS PTY on native/bridge, and honest interactive `incode-web $` console on Web.
   - **`modules/modalsModule.ts` (`ModalsController`):** Quick modal dialogs for Brain Swap + Custom Brain builder, Vault Key Status + OAuth Device Flow, `.agent-context/` inspector, and Runtime / Remote SSH / ARM64 PRoot / GGUF / `llama-server`.
   - **`modules/gitModule.ts` (`GitController`):** Source Control sidebar for Two-Mode GitHub / Local repo opening (with Web Folder Picker hints), Recent Repositories, branches, staging status sync, diff preview, Recent Commits, AI commit drafting, and push/remote-commit confirmations.

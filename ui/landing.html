@@ -22,7 +22,7 @@
                 <circle cx="47.03" cy="47.03" r="10" fill="black" />
               </mask>
             </defs>
-            <rect x="4" y="4" width="120" height="120" rx="28" fill="#09090B" stroke="#2C2C32" stroke-width="3" />
+            <rect x="4" y="4" width="120" height="120" rx="28" fill="#141416" stroke="#3c3c42" stroke-width="3" />
             <circle cx="64" cy="64" r="24" stroke="#FFFFFF" stroke-width="11" mask="url(#lp-mark-cut)" />
             <circle cx="47.03" cy="47.03" r="4.95" fill="#FFFFFF" />
           </svg>
@@ -30,34 +30,82 @@
         </a>
 
         <div class="nav-links">
+          <a href="#compare">Compare</a>
           <a href="#features">Features</a>
-          <a href="#downloads">Platforms</a>
+          <a href="#downloads">Downloads</a>
           <a href="#architecture-track">Tracks</a>
           <a id="nav-web-link" href="/ide">Web IDE</a>
         </div>
 
-        <a id="nav-launch-btn" class="cta primary small" href="/ide">Launch Web IDE</a>
+        <div class="nav-cta-row">
+          <a id="nav-launch-btn" class="cta primary small" href="/ide">Launch Web IDE</a>
+        </div>
       </nav>
     </header>
 
     <main>
       <section class="hero">
         <div class="hero-glow" aria-hidden="true"></div>
-        <div class="eyebrow">Rust · C Tree-sitter · libgit2 · SQLite FTS5 · CodeMirror 6</div>
-        <h1>Desktop-grade agentic coding. Anywhere.</h1>
+        <div class="eyebrow">Rust · C Tree-sitter · libgit2 · SQLite FTS5 · Open VSX</div>
+        <h1>Code with <em>any AI</em>,<br />anywhere.</h1>
         <p class="hero-sub">
-          Bring any AI brain, keep one local codebase memory across swaps, and edit GitHub repos in RAM or local storage—in your browser, phone, or desktop.
+          A native-speed Agentic IDE built in Rust + C/C++ that runs on Android, iOS, Desktop, and free in your Browser—with Gemini Free default, offline GGUF models, and zero-storage GitHub RAM mode.
         </p>
         <div class="hero-actions">
-          <a id="hero-launch-btn" class="cta primary" href="/ide">Launch Web IDE</a>
-          <a id="hero-dl-btn" class="cta secondary" href="#downloads">Download App</a>
+          <a id="hero-launch-btn" class="cta primary" href="/ide">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+            <span>Launch Web IDE</span>
+          </a>
+          <a id="hero-dl-btn" class="cta secondary" href="#downloads">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            <span id="hero-dl-label">Download App</span>
+          </a>
         </div>
-        <div class="hero-meta">
-          <span>Zero install browser mode</span>
-          <span class="dot">·</span>
-          <span>Google Gemini Free Tier default</span>
-          <span class="dot">·</span>
-          <span>Offline GGUF ready</span>
+
+        <div class="hero-stats">
+          <div class="stat-item">
+            <strong>62</strong>
+            <span>Native IPC Commands</span>
+          </div>
+          <div class="stat-divider"></div>
+          <div class="stat-item">
+            <strong>5+</strong>
+            <span>Platforms &amp; Web</span>
+          </div>
+          <div class="stat-divider"></div>
+          <div class="stat-item">
+            <strong>$0</strong>
+            <span>Free Browser &amp; Gemini Tier</span>
+          </div>
+        </div>
+
+        <!-- Kahf-inspired OS Icon Strip -->
+        <div class="os-strip-label">Free on every platform you use</div>
+        <div class="os-strip" aria-label="Download platforms">
+          <a class="os-pill" data-os-pill="windows" href="#downloads">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.6 4.4v7.1H3V5.5Zm8.5-1.2L21 3v8.5h-9.5V4.3ZM3 12.5h7.6v7.1L3 18.5v-6Zm8.5 0H21V21l-9.5-1.3v-7.2Z"/></svg>
+            <span>Windows</span>
+          </a>
+          <a class="os-pill" data-os-pill="macos" href="#downloads">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.7c0-2.1 1.7-3.1 1.8-3.2-1-1.5-2.5-1.7-3.1-1.7-1.3-.1-2.6.8-3.2.8-.7 0-1.7-.8-2.8-.8-1.4 0-2.8.8-3.5 2.1-1.5 2.6-.4 6.5 1.1 8.6.7 1 1.6 2.2 2.7 2.1 1.1 0 1.5-.7 2.8-.7s1.7.7 2.8.7c1.2 0 1.9-1 2.6-2.1.8-1.2 1.2-2.4 1.2-2.4 0-.1-2.4-.9-2.4-3.4ZM14.3 6.3c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 1.9-.5 2.5-1.2Z"/></svg>
+            <span>macOS</span>
+          </a>
+          <a class="os-pill" data-os-pill="linux" href="#downloads">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5c-2.2 0-3.7 1.8-3.7 4.4 0 1.1.2 2 .2 2.6-1.1 1.2-2.5 3.3-2.5 5.6 0 1.4.4 2.5 1 3.2-.6.4-1.2.9-1.2 1.6 0 .8 1.2 1.1 2.8 1.1 1.1 0 2.1-.2 2.6-.6h1.6c.5.4 1.5.6 2.6.6 1.6 0 2.8-.3 2.8-1.1 0-.7-.6-1.2-1.2-1.6.6-.7 1-1.8 1-3.2 0-2.3-1.4-4.4-2.5-5.6 0-.6.2-1.5.2-2.6 0-2.6-1.5-4.4-3.7-4.4Zm0 6.8c1 0 1.8.4 1.8 1s-.8 1-1.8 1-1.8-.4-1.8-1 .8-1 1.8-1Z"/></svg>
+            <span>Linux</span>
+          </a>
+          <a class="os-pill" data-os-pill="android" href="#downloads">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.5 19.3 6.6a.4.4 0 1 0-.7-.4l-1.7 3a9.8 9.8 0 0 0-9.8 0l-1.7-3a.4.4 0 1 0-.7.4L6.4 9.5A8.2 8.2 0 0 0 3 16.2h18a8.2 8.2 0 0 0-3.4-6.7ZM8.5 13.7a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Zm7 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Z"/></svg>
+            <span>Android</span>
+          </a>
+          <a class="os-pill" data-os-pill="ios" href="#downloads">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>
+            <span>iOS</span>
+          </a>
+          <a class="os-pill web-pill" id="strip-web-pill" href="/ide">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+            <span>Web IDE</span>
+          </a>
         </div>
       </section>
 
@@ -67,7 +115,7 @@
             <div class="chrome-dots">
               <span></span><span></span><span></span>
             </div>
-            <span class="chrome-title">Incode IDE — Decoupled Rust + C Core &amp; Mobile Shell</span>
+            <span class="chrome-title">Incode IDE — Decoupled Rust + C Core &amp; Mobile/Web Shell</span>
             <div class="preview-tabs" role="tablist">
               <button class="ptab active" data-ptab="overview">Showcase</button>
               <button class="ptab" data-ptab="swap">Brain Swap</button>
@@ -93,7 +141,7 @@
                 <div class="spec-box">
                   <div class="spec-label">02 · Mid-Task Model Switch</div>
                   <h4>Gemini Free → Claude / DeepSeek / GGUF</h4>
-                  <p>Tap the Brain pill anytime. <code>ContextCapsule::compile</code> repacks architecture summary, active file lines, dirty diffs, and AST hits to fit the new model's context budget.</p>
+                  <p>Tap the Brain picker anytime. <code>ContextCapsule::compile</code> repacks architecture summary, active file lines, dirty diffs, and AST hits to fit the new model's budget.</p>
                 </div>
                 <div class="spec-box">
                   <div class="spec-label">03 · Unified Tool Calls</div>
@@ -107,7 +155,7 @@
                 <div class="spec-box">
                   <div class="spec-label">Mode A · Zero Storage</div>
                   <h4>Direct GitHub Mode (RAM)</h4>
-                  <p>Load full repo trees into <code>RamVfs</code> via REST API, lazily decode only opened blobs, diff edits in memory, and commit atomically through Git Data API—or open local folders in Chrome/Edge Web Mode.</p>
+                  <p>Load repo trees into <code>RamVfs</code> via REST API, lazily decode opened blobs, diff edits in memory, and commit atomically through Git Data API—or open local folders in Chrome/Edge Web Mode.</p>
                 </div>
                 <div class="spec-box">
                   <div class="spec-label">Mode B · Offline PC Workflow</div>
@@ -125,10 +173,112 @@
         </div>
       </section>
 
+      <!-- Head-to-Head Comparison Table -->
+      <section id="compare" class="section">
+        <div class="section-head center-head">
+          <div class="section-kicker">HEAD TO HEAD</div>
+          <h2>No other IDE <em>comes close</em></h2>
+          <p>Seven things developers need across phone, browser, and desktop—compared honestly against popular coding editors.</p>
+        </div>
+
+        <div class="compare-wrap">
+          <table class="compare-table" aria-label="Incode IDE comparison">
+            <thead>
+              <tr>
+                <th class="feat-col">Capability</th>
+                <th class="brand-col">
+                  <span class="th-brand">
+                    <svg viewBox="0 0 128 128" fill="none" aria-hidden="true">
+                      <defs><mask id="cmp-cut"><rect width="128" height="128" fill="white"/><circle cx="47.03" cy="47.03" r="10" fill="black"/></mask></defs>
+                      <rect x="4" y="4" width="120" height="120" rx="28" fill="#141416" stroke="#3c3c42" stroke-width="4"/>
+                      <circle cx="64" cy="64" r="24" stroke="#FFFFFF" stroke-width="11" mask="url(#cmp-cut)"/>
+                      <circle cx="47.03" cy="47.03" r="4.95" fill="#FFFFFF"/>
+                    </svg>
+                    <span>Incode IDE</span>
+                  </span>
+                </th>
+                <th>Antigravity</th>
+                <th>Cursor</th>
+                <th>VS Code</th>
+                <th>Codespaces</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Mobile App (Android / iOS)</td>
+                <td class="brand-col"><span class="cmp-yes" title="Native Tauri 2.0 Mobile + Touch UI">✓</span></td>
+                <td><span class="cmp-no" title="Desktop only">✕</span></td>
+                <td><span class="cmp-no" title="Desktop only">✕</span></td>
+                <td><span class="cmp-part" title="Mobile browser only">~</span></td>
+                <td><span class="cmp-part" title="Browser only">~</span></td>
+              </tr>
+              <tr>
+                <td>Free Zero-Install Web IDE</td>
+                <td class="brand-col"><span class="cmp-yes" title="Pure browser WebBackend">✓</span></td>
+                <td><span class="cmp-no" title="Requires desktop install">✕</span></td>
+                <td><span class="cmp-no" title="Requires desktop install">✕</span></td>
+                <td><span class="cmp-yes" title="vscode.dev">✓</span></td>
+                <td><span class="cmp-part" title="Free monthly quota only">~</span></td>
+              </tr>
+              <tr>
+                <td>Bring Any AI / Free Gemini Default</td>
+                <td class="brand-col"><span class="cmp-yes" title="BYOK + Gemini Free + OpenRouter + CLI">✓</span></td>
+                <td><span class="cmp-part" title="Vendor-managed models">~</span></td>
+                <td><span class="cmp-part" title="Paid plan / limited free tier">~</span></td>
+                <td><span class="cmp-part" title="Via extensions">~</span></td>
+                <td><span class="cmp-part" title="Copilot paid/limited">~</span></td>
+              </tr>
+              <tr>
+                <td>Offline Local AI (<code>llama.cpp</code> GGUF)</td>
+                <td class="brand-col"><span class="cmp-yes" title="No-login on-device GGUF">✓</span></td>
+                <td><span class="cmp-no" title="Cloud models">✕</span></td>
+                <td><span class="cmp-no" title="Cloud models">✕</span></td>
+                <td><span class="cmp-part" title="Requires external extension">~</span></td>
+                <td><span class="cmp-no" title="Cloud VM">✕</span></td>
+              </tr>
+              <tr>
+                <td>Zero-Storage Direct GitHub Mode</td>
+                <td class="brand-col"><span class="cmp-yes" title="RAM VFS + Git Data API">✓</span></td>
+                <td><span class="cmp-no" title="Requires local clone">✕</span></td>
+                <td><span class="cmp-no" title="Requires local clone">✕</span></td>
+                <td><span class="cmp-yes" title="vscode.dev GitHub integration">✓</span></td>
+                <td><span class="cmp-no" title="Spins up cloud container">✕</span></td>
+              </tr>
+              <tr>
+                <td>Brain Swap Without Amnesia</td>
+                <td class="brand-col"><span class="cmp-yes" title=".agent-context/ + Tree-sitter + FTS5">✓</span></td>
+                <td><span class="cmp-part" title="Inside single IDE session">~</span></td>
+                <td><span class="cmp-part" title="Chat-scoped context">~</span></td>
+                <td><span class="cmp-no" title="No shared agent memory">✕</span></td>
+                <td><span class="cmp-no" title="Depends on extension">✕</span></td>
+              </tr>
+              <tr>
+                <td>Lightweight Rust Core (Zero Electron)</td>
+                <td class="brand-col"><span class="cmp-yes" title="Tauri 2.0 + Rust + C/C++">✓</span></td>
+                <td><span class="cmp-no" title="Electron-based">✕</span></td>
+                <td><span class="cmp-no" title="Electron-based">✕</span></td>
+                <td><span class="cmp-no" title="Electron-based">✕</span></td>
+                <td><span class="cmp-no" title="Cloud container">✕</span></td>
+              </tr>
+              <tr>
+                <td>Open Source &amp; Private Local Keys</td>
+                <td class="brand-col"><span class="cmp-yes" title="MIT + SecretStore isolation">✓</span></td>
+                <td><span class="cmp-no" title="Closed source">✕</span></td>
+                <td><span class="cmp-no" title="Closed source">✕</span></td>
+                <td><span class="cmp-part" title="VS Code OSS core">~</span></td>
+                <td><span class="cmp-no" title="Proprietary cloud">✕</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="compare-footnote">Legend: <span class="cmp-inline-yes">✓</span> Built-in &nbsp;·&nbsp; <span class="cmp-inline-part">~</span> Partial / plugin / quota-limited &nbsp;·&nbsp; <span class="cmp-inline-no">✕</span> Not available. Gemini Free Tier is subject to Google AI Studio's published rate limits.</p>
+      </section>
+
       <section id="features" class="section">
-        <div class="section-head">
-          <h2>Built like a native workstation. Light enough for your phone.</h2>
-          <p>Zero Electron overhead. Heavy indexing, Git, and execution run in Rust + C/C++—and the browser edition runs the pure Web IDE directly for free.</p>
+        <div class="section-head center-head">
+          <div class="section-kicker">BUILT-IN WORKBENCH</div>
+          <h2>Everything that <em>just works</em></h2>
+          <p>Zero Electron overhead. Heavy indexing, Git, and execution run in Rust + C/C++—and the browser edition launches immediately.</p>
         </div>
         <div class="feature-grid">
           <article class="fcard">
@@ -143,8 +293,13 @@
           </article>
           <article class="fcard">
             <div class="ftag">Editor</div>
-            <h3>Touch-First CodeMirror 6</h3>
-            <p>Monochrome Antigravity syntax highlighting, IME autocorrect suppression, Find-in-File, open tabs, and a soft-keyboard pinned symbol bar via <code>visualViewport</code>.</p>
+            <h3>CodeMirror 6 + Live Minimap</h3>
+            <p>Neutral charcoal syntax highlighting, interactive right-side code minimap scrubber, IME protection, open tabs, and soft-keyboard pinned accessory bar.</p>
+          </article>
+          <article class="fcard">
+            <div class="ftag">Extensions</div>
+            <h3>Open VSX Registry Browser</h3>
+            <p>Browse live Open VSX extensions directly inside the IDE sidebar with publisher metadata, download counts, and ratings.</p>
           </article>
           <article class="fcard">
             <div class="ftag">Offline AI</div>
@@ -156,17 +311,13 @@
             <h3>Real PTY + Pure-Rust SSH</h3>
             <p>Interactive <code>portable-pty</code> + <code>xterm.js</code> shell, Android <code>PRoot</code> toolchain packs, and pure-Rust <code>russh</code> offload for iOS &amp; Android sandboxes.</p>
           </article>
-          <article class="fcard">
-            <div class="ftag">Zero Scraping</div>
-            <h3>Official Gemini Free Default</h3>
-            <p>Connects directly to Google AI Studio's free tier with automatic HTTP 429 retry backoff—fast, reliable, and compliant without brittle scraping tunnels.</p>
-          </article>
         </div>
       </section>
 
       <section id="downloads" class="section">
         <div class="section-head dl-head">
           <div>
+            <div class="section-kicker">ALL PLATFORMS</div>
             <h2>Download Incode IDE</h2>
             <p>Native Tauri 2.0 apps for every platform, backed by hardware Keystore / Keychain isolation.</p>
           </div>
@@ -176,52 +327,82 @@
         <div id="platform-grid" class="platform-grid">
           <article class="pcard" data-os="windows">
             <div class="pcard-top">
-              <strong>Windows</strong>
+              <span class="os-title">
+                <svg class="os-card-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.6 4.4v7.1H3V5.5Zm8.5-1.2L21 3v8.5h-9.5V4.3ZM3 12.5h7.6v7.1L3 18.5v-6Zm8.5 0H21V21l-9.5-1.3v-7.2Z"/></svg>
+                <strong>Windows</strong>
+              </span>
               <span class="os-badge"></span>
             </div>
             <p>.exe / .msi installer (x64)</p>
-            <div class="pcard-meta">Native WebView2 + ConPTY + libgit2</div>
-            <a class="dl-btn" data-dl="windows" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">Download Windows</a>
+            <div class="pcard-meta">WebView2 · ConPTY · libgit2</div>
+            <a class="dl-btn" data-dl="windows" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">
+              <svg class="dl-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.6 4.4v7.1H3V5.5Zm8.5-1.2L21 3v8.5h-9.5V4.3ZM3 12.5h7.6v7.1L3 18.5v-6Zm8.5 0H21V21l-9.5-1.3v-7.2Z"/></svg>
+              <span>Download Windows</span>
+            </a>
           </article>
 
           <article class="pcard" data-os="macos">
             <div class="pcard-top">
-              <strong>macOS</strong>
+              <span class="os-title">
+                <svg class="os-card-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.7c0-2.1 1.7-3.1 1.8-3.2-1-1.5-2.5-1.7-3.1-1.7-1.3-.1-2.6.8-3.2.8-.7 0-1.7-.8-2.8-.8-1.4 0-2.8.8-3.5 2.1-1.5 2.6-.4 6.5 1.1 8.6.7 1 1.6 2.2 2.7 2.1 1.1 0 1.5-.7 2.8-.7s1.7.7 2.8.7c1.2 0 1.9-1 2.6-2.1.8-1.2 1.2-2.4 1.2-2.4 0-.1-2.4-.9-2.4-3.4ZM14.3 6.3c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 1.9-.5 2.5-1.2Z"/></svg>
+                <strong>macOS</strong>
+              </span>
               <span class="os-badge"></span>
             </div>
             <p>.dmg Universal (Apple Silicon &amp; Intel)</p>
-            <div class="pcard-meta">WKWebView + Metal GGUF + Keychain</div>
-            <a class="dl-btn" data-dl="macos" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">Download macOS</a>
+            <div class="pcard-meta">WKWebView · Metal GGUF · Keychain</div>
+            <a class="dl-btn" data-dl="macos" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">
+              <svg class="dl-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.7c0-2.1 1.7-3.1 1.8-3.2-1-1.5-2.5-1.7-3.1-1.7-1.3-.1-2.6.8-3.2.8-.7 0-1.7-.8-2.8-.8-1.4 0-2.8.8-3.5 2.1-1.5 2.6-.4 6.5 1.1 8.6.7 1 1.6 2.2 2.7 2.1 1.1 0 1.5-.7 2.8-.7s1.7.7 2.8.7c1.2 0 1.9-1 2.6-2.1.8-1.2 1.2-2.4 1.2-2.4 0-.1-2.4-.9-2.4-3.4ZM14.3 6.3c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 1.9-.5 2.5-1.2Z"/></svg>
+              <span>Download macOS</span>
+            </a>
           </article>
 
           <article class="pcard" data-os="linux">
             <div class="pcard-top">
-              <strong>Linux</strong>
+              <span class="os-title">
+                <svg class="os-card-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5c-2.2 0-3.7 1.8-3.7 4.4 0 1.1.2 2 .2 2.6-1.1 1.2-2.5 3.3-2.5 5.6 0 1.4.4 2.5 1 3.2-.6.4-1.2.9-1.2 1.6 0 .8 1.2 1.1 2.8 1.1 1.1 0 2.1-.2 2.6-.6h1.6c.5.4 1.5.6 2.6.6 1.6 0 2.8-.3 2.8-1.1 0-.7-.6-1.2-1.2-1.6.6-.7 1-1.8 1-3.2 0-2.3-1.4-4.4-2.5-5.6 0-.6.2-1.5.2-2.6 0-2.6-1.5-4.4-3.7-4.4Z"/></svg>
+                <strong>Linux</strong>
+              </span>
               <span class="os-badge"></span>
             </div>
             <p>.AppImage / .deb package (x86_64)</p>
-            <p class="pcard-meta">WebKitGTK + openpty + 0600 Vault</p>
-            <a class="dl-btn" data-dl="linux" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">Download Linux</a>
+            <div class="pcard-meta">WebKitGTK · openpty · 0600 Vault</div>
+            <a class="dl-btn" data-dl="linux" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">
+              <svg class="dl-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5c-2.2 0-3.7 1.8-3.7 4.4 0 1.1.2 2 .2 2.6-1.1 1.2-2.5 3.3-2.5 5.6 0 1.4.4 2.5 1 3.2-.6.4-1.2.9-1.2 1.6 0 .8 1.2 1.1 2.8 1.1 1.1 0 2.1-.2 2.6-.6h1.6c.5.4 1.5.6 2.6.6 1.6 0 2.8-.3 2.8-1.1 0-.7-.6-1.2-1.2-1.6.6-.7 1-1.8 1-3.2 0-2.3-1.4-4.4-2.5-5.6 0-.6.2-1.5.2-2.6 0-2.6-1.5-4.4-3.7-4.4Z"/></svg>
+              <span>Download Linux</span>
+            </a>
           </article>
 
           <article class="pcard" data-os="android">
             <div class="pcard-top">
-              <strong>Android</strong>
+              <span class="os-title">
+                <svg class="os-card-icon android" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.5 19.3 6.6a.4.4 0 1 0-.7-.4l-1.7 3a9.8 9.8 0 0 0-9.8 0l-1.7-3a.4.4 0 1 0-.7.4L6.4 9.5A8.2 8.2 0 0 0 3 16.2h18a8.2 8.2 0 0 0-3.4-6.7ZM8.5 13.7a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Zm7 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Z"/></svg>
+                <strong>Android</strong>
+              </span>
               <span class="os-badge"></span>
             </div>
             <p>.apk ARM64 (Sideload Full &amp; Play Store)</p>
-            <div class="pcard-meta">Keystore AES-GCM · PRoot · Foreground Service</div>
-            <a class="dl-btn" data-dl="android" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">Download APK</a>
+            <div class="pcard-meta">Keystore AES-GCM · PRoot · Service</div>
+            <a class="dl-btn" data-dl="android" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">
+              <svg class="dl-icon android" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.5 19.3 6.6a.4.4 0 1 0-.7-.4l-1.7 3a9.8 9.8 0 0 0-9.8 0l-1.7-3a.4.4 0 1 0-.7.4L6.4 9.5A8.2 8.2 0 0 0 3 16.2h18a8.2 8.2 0 0 0-3.4-6.7Z"/></svg>
+              <span>Download APK</span>
+            </a>
           </article>
 
           <article class="pcard" data-os="ios">
             <div class="pcard-top">
-              <strong>iOS / iPadOS</strong>
+              <span class="os-title">
+                <svg class="os-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>
+                <strong>iOS / iPadOS</strong>
+              </span>
               <span class="os-badge"></span>
             </div>
             <p>.ipa / TestFlight Preview (ARM64)</p>
-            <div class="pcard-meta">Keychain · Metal GGUF · Pure-Rust SSH Offload</div>
-            <a class="dl-btn" data-dl="ios" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">Get iOS Release</a>
+            <div class="pcard-meta">Keychain · Metal GGUF · russh SSH</div>
+            <a class="dl-btn" data-dl="ios" href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">
+              <svg class="dl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>
+              <span>Get iOS Release</span>
+            </a>
           </article>
         </div>
 
@@ -232,6 +413,7 @@
 
       <section id="architecture-track" class="section">
         <div class="section-head">
+          <div class="section-kicker">RELEASE TRACKS</div>
           <h2>Choose the track that fits your device.</h2>
           <p>Transparent capability boundaries across browser hosting, mobile store sandboxes, and full native releases.</p>
         </div>
@@ -258,26 +440,61 @@
             <h4>Full Desktop / Sideload APK</h4>
             <ul>
               <li>Everything in Store editions plus native OS PTY shells</li>
-              <li>Android <code>PRoot</code> Linux rootfs (`clang`, `rustc`, `python`, `node`)</li>
+              <li>Android <code>PRoot</code> Linux rootfs (<code>clang</code>, <code>rustc</code>, <code>python</code>, <code>node</code>)</li>
               <li>Local CLI agent subprocesses piped via <code>stdin</code>/<code>stdout</code></li>
               <li>Tauri IPC isolation (mobile never exposes loopback port 4173)</li>
             </ul>
           </div>
         </div>
       </section>
+
+      <section class="section final-cta-section">
+        <div class="final-cta-card">
+          <div class="section-kicker">FREE FOREVER · NO LOGIN REQUIRED</div>
+          <h2>Make the switch to <em>faster</em> mobile coding</h2>
+          <p>Launch the pure-browser IDE in one click or install native builds across Windows, macOS, Linux, Android, and iOS.</p>
+          <div class="hero-actions" style="margin-bottom:0;">
+            <a id="bottom-launch-btn" class="cta primary" href="/ide">Launch Web IDE</a>
+            <a class="cta secondary" href="#downloads">All Platforms</a>
+          </div>
+        </div>
+      </section>
     </main>
 
     <footer class="footer">
-      <div class="footer-inner">
-        <span>Incode IDE</span>
-        <span class="dot">·</span>
-        <span>Built by <a href="https://github.com/inbox-hasibur" target="_blank" rel="noopener">IncodeBD</a></span>
-        <span class="dot">·</span>
-        <a href="https://github.com/inbox-hasibur/Incode-IDE" target="_blank" rel="noopener">GitHub</a>
-        <span class="dot">·</span>
-        <a href="https://github.com/inbox-hasibur/Incode-IDE/blob/main/docs/architecture.md" target="_blank" rel="noopener">Docs</a>
-        <span class="dot">·</span>
-        <a href="https://github.com/inbox-hasibur/Incode-IDE/blob/main/Cargo.toml" target="_blank" rel="noopener">MIT License</a>
+      <div class="footer-grid">
+        <div class="footer-brand-col">
+          <a class="nav-brand" href="#">
+            <svg class="nav-logo" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+              <defs><mask id="ft-cut"><rect width="128" height="128" fill="white"/><circle cx="47.03" cy="47.03" r="10" fill="black"/></mask></defs>
+              <rect x="4" y="4" width="120" height="120" rx="28" fill="#141416" stroke="#3c3c42" stroke-width="3"/>
+              <circle cx="64" cy="64" r="24" stroke="#FFFFFF" stroke-width="11" mask="url(#ft-cut)"/>
+              <circle cx="47.03" cy="47.03" r="4.95" fill="#FFFFFF"/>
+            </svg>
+            <span>Incode IDE</span>
+          </a>
+          <p>Built by <a href="https://github.com/inbox-hasibur" target="_blank" rel="noopener">IncodeBD</a> · MIT Licensed Rust + C/C++ mobile agentic IDE.</p>
+        </div>
+        <div class="footer-col">
+          <h5>Product</h5>
+          <a id="footer-web-link" href="/ide">Web IDE</a>
+          <a href="#downloads">Downloads</a>
+          <a href="#compare">Comparison</a>
+          <a href="#features">Features</a>
+        </div>
+        <div class="footer-col">
+          <h5>Resources</h5>
+          <a href="https://github.com/inbox-hasibur/Incode-IDE/blob/main/docs/architecture.md" target="_blank" rel="noopener">Architecture</a>
+          <a href="https://github.com/inbox-hasibur/Incode-IDE/blob/main/docs/backlog.md" target="_blank" rel="noopener">Roadmap</a>
+          <a href="https://github.com/inbox-hasibur/Incode-IDE/blob/main/docs/changelog.md" target="_blank" rel="noopener">Changelog</a>
+          <a href="https://open-vsx.org/" target="_blank" rel="noopener">Open VSX Registry</a>
+        </div>
+        <div class="footer-col">
+          <h5>Source</h5>
+          <a href="https://github.com/inbox-hasibur/Incode-IDE" target="_blank" rel="noopener">GitHub Repo</a>
+          <a href="https://github.com/inbox-hasibur/Incode-IDE/releases" target="_blank" rel="noopener">Releases</a>
+          <a href="https://github.com/inbox-hasibur/Incode-IDE/issues" target="_blank" rel="noopener">Report a Bug</a>
+        </div>
       </div>
     </footer>
 

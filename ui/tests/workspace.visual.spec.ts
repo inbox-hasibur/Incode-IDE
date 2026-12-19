@@ -54,6 +54,9 @@ async function mockBridgeApi(page: Page, populated: boolean) {
   });
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
+    if (url.hostname === "open-vsx.org") {
+      return route.fallback();
+    }
     const p = url.pathname;
     const json = (data: unknown) =>
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(data) });
@@ -188,6 +191,19 @@ async function mockBridgeApi(page: Page, populated: boolean) {
     }
     return json({ ok: true });
   });
+  await page.route("https://open-vsx.org/**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        extensions: [
+          { namespace: "ms-python", name: "python", displayName: "Python", description: "Python language support with IntelliSense", version: "2026.2.0", downloadCount: 45200000, averageRating: 4.7 },
+          { namespace: "eamodio", name: "gitlens", displayName: "GitLens", description: "Supercharge Git inside your editor", version: "17.0.1", downloadCount: 20300000, averageRating: 4.8 },
+          { namespace: "esbenp", name: "prettier-vscode", displayName: "Prettier", description: "Code formatter using prettier", version: "11.0.0", downloadCount: 31400000, averageRating: 4.6 },
+        ],
+      }),
+    });
+  });
 }
 
 async function waitReady(page: Page) {
@@ -251,16 +267,38 @@ test("golden reference state capture and geometry checks", async ({ page }, test
       }
       console.log("MEASURED_REFERENCE_GEOMETRY:", JSON.stringify(measured));
 
-      // Active TypeScript code file state (expand ui/src first)
+      // Active TypeScript code file state with live Code Minimap
       await page.locator('.tree-row[data-path="ui/src"]').click();
       await page.waitForTimeout(100);
       await page.locator('.tree-row[data-path="ui/src/main.ts"]').click();
       await page.waitForTimeout(200);
+      await expect(page.locator("#code-minimap")).toBeVisible();
       await page.screenshot({
         path: `artifacts/${testInfo.project.name}/03-code-ts.png`,
         fullPage: false,
         animations: "disabled",
       });
+
+      // Popups: '+' Add Context & Model Picker + Extensions + Agent Sliders
+      await page.locator("#agent-plus-btn").click();
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: `artifacts/${testInfo.project.name}/07-plus-popover.png`, fullPage: false, animations: "disabled" });
+      await page.locator("#brain-pill").click();
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: `artifacts/${testInfo.project.name}/08-model-popover.png`, fullPage: false, animations: "disabled" });
+      await page.locator("#brain-pill").click();
+      await page.locator("#act-extensions").click();
+      await page.waitForTimeout(250);
+      await page.screenshot({ path: `artifacts/${testInfo.project.name}/09-extensions.png`, fullPage: false, animations: "disabled" });
+      await page.locator("#agent-left-slider-btn").click();
+      await page.waitForTimeout(250);
+      await page.screenshot({ path: `artifacts/${testInfo.project.name}/10-agent-left-slider.png`, fullPage: false, animations: "disabled" });
+      await page.locator("#agent-right-slider-btn").click();
+      await page.waitForTimeout(250);
+      await page.screenshot({ path: `artifacts/${testInfo.project.name}/11-agent-right-slider.png`, fullPage: false, animations: "disabled" });
+      await page.locator("#slider-right-close").click();
+      await page.locator("#act-explorer").click();
+      await expect(page.locator(".ide-sidebar")).toBeVisible();
 
       // Collapsed states check
       await page.locator("#term-toggle-btn").click();
@@ -282,18 +320,35 @@ test("golden reference state capture and geometry checks", async ({ page }, test
       await page.screenshot({ path: `artifacts/${testInfo.project.name}/06-agent-collapsed.png`, fullPage: false, animations: "disabled" });
     }
   } else {
-    // Mobile screenshots: Agent, Code, Files + verify composer is completely visible above bottom nav
+    // Mobile screenshots: Half-overlay drawers over live Code + Terminal + Minimap!
+    await page.screenshot({ path: `artifacts/${testInfo.project.name}/03-mobile-code.png`, fullPage: false, animations: "disabled" });
+    await page.locator('.nav-btn[data-tab="files"]').click();
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: `artifacts/${testInfo.project.name}/04-mobile-files.png`, fullPage: false, animations: "disabled" });
+    await page.locator('.nav-btn[data-tab="agent"]').click();
+    await page.waitForTimeout(250);
     const compBox = await page.locator(".agent-composer-wrap").boundingBox();
     const navBox = await page.locator(".bottom-nav").boundingBox();
     expect(compBox && navBox && compBox.y + compBox.height <= navBox.y + 1, "agent composer clipped behind mobile bottom nav").toBe(true);
     await page.screenshot({ path: `artifacts/${testInfo.project.name}/02-mobile-agent.png`, fullPage: false, animations: "disabled" });
-    await page.locator('.nav-btn[data-tab="code"]').click();
-    await page.waitForTimeout(200);
-    await page.screenshot({ path: `artifacts/${testInfo.project.name}/03-mobile-code.png`, fullPage: false, animations: "disabled" });
-    await page.locator('.nav-btn[data-tab="files"]').click();
-    await page.waitForTimeout(200);
-    await page.screenshot({ path: `artifacts/${testInfo.project.name}/04-mobile-files.png`, fullPage: false, animations: "disabled" });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     expect(overflow).toBe(false);
   }
+});
+
+test("landing page showcase capture", async ({ page }, testInfo) => {
+  await page.route("https://api.github.com/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ tag_name: "v0.1.0", assets: [] }) })
+  );
+  await page.goto("/landing.html");
+  await page.waitForTimeout(250);
+  if (testInfo.project.name === "desktop-reference" || testInfo.project.name === "mobile-390") {
+    await page.screenshot({
+      path: `artifacts/${testInfo.project.name}/00-landing-full.png`,
+      fullPage: true,
+      animations: "disabled",
+    });
+  }
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  expect(overflow).toBe(false);
 });

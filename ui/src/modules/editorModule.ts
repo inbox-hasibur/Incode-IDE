@@ -13,6 +13,7 @@ import { tags } from "@lezer/highlight";
 import { AstSymbol, RecentWorkspace, WorkspaceInfo, api, escapeHtml } from "../api";
 import { getFileIconSvg } from "./fileIcons";
 import { LayoutController } from "./layoutModule";
+import { CodeMinimapController } from "./minimap";
 import { IdePreferences, SettingsCategoryId, SettingsController } from "./settingsModule";
 
 export const SETTINGS_TAB_ID = "__incode_settings__";
@@ -90,7 +91,10 @@ export const CODE_PANE_HTML = `
           </div>
         </div>
         <div id="settings-view" class="settings-view" role="region" aria-label="Incode Settings"></div>
-        <div id="cm-host" class="cm-host hidden"></div>
+        <div id="code-surface" class="code-surface hidden">
+          <div id="cm-host" class="cm-host"></div>
+          <div id="code-minimap" class="code-minimap" title="Drag to scroll code"></div>
+        </div>
       </div>
       <div class="accessory-bar" id="accessory-bar">
         <button type="button" class="key-btn" data-ins="  ">Tab</button>
@@ -200,6 +204,7 @@ export class EditorController {
   private persistTimer: number | null = null;
   private layout: LayoutController;
   private settings: SettingsController;
+  private minimap = new CodeMinimapController();
   private callbacks: EditorCallbacks;
 
   constructor(layout: LayoutController, settings: SettingsController, callbacks: EditorCallbacks) {
@@ -215,6 +220,8 @@ export class EditorController {
       state: this.createBufferState("", ""),
       parent: host,
     });
+    const minimapEl = document.getElementById("code-minimap");
+    if (minimapEl) this.minimap.mount(minimapEl, this.editorView);
     this.syncStageVisibility();
   }
 
@@ -447,6 +454,7 @@ export class EditorController {
       this.renderEditorTabs();
       this.renderSymbolSelect(buf.depCount);
       this.emitCursorStatus();
+      this.minimap.scheduleRender(true);
       this.persistSnapshot();
       this.callbacks.onActiveTabChanged?.(path);
       if (switchToCode) this.callbacks.switchToCodeTab();
@@ -625,6 +633,7 @@ export class EditorController {
             const lineObj = u.state.doc.lineAt(pos);
             if (u.docChanged) {
               buf.content = u.state.doc.toString();
+              this.minimap.scheduleRender(true);
               if (!buf.dirty) {
                 buf.dirty = true;
                 this.activeFileDirty = true;
@@ -664,9 +673,10 @@ export class EditorController {
     const isSettings = this.activeFilePath === SETTINGS_TAB_ID;
     const isCode = this.isCodeTabActive();
     document.getElementById("settings-view")?.classList.toggle("open", isSettings);
-    document.getElementById("cm-host")?.classList.toggle("hidden", !isCode);
+    document.getElementById("code-surface")?.classList.toggle("hidden", !isCode);
     document.getElementById("editor-welcome")?.classList.toggle("hidden", isSettings || isCode);
     document.getElementById("editor-breadcrumb")?.classList.toggle("hidden", !isCode);
+    if (isCode) this.minimap.scheduleRender(true);
   }
 
   private renderBreadcrumb() {
