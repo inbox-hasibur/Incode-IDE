@@ -25,7 +25,7 @@ Switch between **Google Gemini Free API**, **OpenRouter**, **local CLI agents**,
 
 <br />
 
-<img src="docs/assets/incode-preview.svg" width="880" alt="Incode IDE Mobile UI & Decoupled Rust+C Architecture Preview" />
+<img src="docs/assets/incode-preview.png" width="880" alt="Incode IDE Desktop & Mobile Agentic Workbench Preview" />
 
 </div>
 

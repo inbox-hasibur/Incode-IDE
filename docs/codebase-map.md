@@ -24,7 +24,8 @@ Incode-IDE/
 │   ├── architecture.md                     # Full system specification, platform constraints, security
 │   ├── assets/
 │   │   ├── incode-logo.svg                 # Vector app mark rendered in README.md
-│   │   └── incode-preview.svg              # Mobile UI & decoupled Rust+C overview visual
+│   │   ├── incode-preview.png              # Live rendered IDE workbench screenshot shown in README.md
+│   │   └── incode-preview.svg              # Vector architecture & mobile UI overview graphic
 │   ├── backlog.md                          # Phased roadmap (SPIKE-01..03, INC-101..1104)
 │   ├── changelog.md                        # Chronological log of implemented features and fixes
 │   └── codebase-map.md                     # This file
@@ -126,7 +127,8 @@ Incode-IDE/
     │   └── workspace.visual.spec.ts        # Empty & golden reference screenshots + geometry/color/mobile checks
     ├── public/
     │   ├── favicon.svg                     # Orbit-dot app icon
-    │   └── incode-preview.svg              # Architecture & mobile UI showcase artwork served on landing page
+    │   ├── incode-preview.png              # Live rendered IDE workbench screenshot shown on landing page
+    │   └── incode-preview.svg              # Vector architecture & mobile UI overview graphic
     └── src/
         ├── styles/                         # Modular neutral charcoal IDE design system (imported by styles.css)
         │   ├── tokens.css                  # Surface, text, semantic, font, and 1524x1031 reference geometry tokens
